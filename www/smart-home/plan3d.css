@@ -43,6 +43,8 @@ body{
 
 /* ---------- 3D 舞台 ---------- */
 .scene{position:absolute;inset:0;perspective:1500px;perspective-origin:50% 50%;overflow:hidden;cursor:grab}
+/* 触摸屏：这三块自己接管手势（旋转/拖设备/拖顶点），别让浏览器拿去做滚动或双击缩放 */
+.scene,.plan,.edit-canvas{touch-action:none;-webkit-user-select:none;user-select:none}
 .scene.dragging{cursor:grabbing}
 .scene-glow{position:absolute;left:50%;top:50%;width:1000px;height:1000px;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,206,140,.16),rgba(150,170,230,.06) 45%,transparent 68%);pointer-events:none}
 .scene::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 42%,transparent 40%,rgba(8,10,26,.5) 100%)}
@@ -758,8 +760,33 @@ select optgroup{color:#142238;background:#ffffff;font-style:normal}
 @media(max-width:720px){
   .hud{padding:16px}.house-title{font-size:21px}.forecast{gap:10px}.forecast>div{min-width:38px}
   .hud-line{gap:10px;font-size:10px}.conn{display:none}
-  .dock{bottom:16px}.dock button{min-width:52px;padding:6px}.corner{bottom:20px}
-  .editbar{top:8px;left:8px;right:8px;transform:translateY(-160%);max-width:none;justify-content:center}
+  /* 5 个圆角按钮在 390px 上会挤出屏幕（原来 34px×5+12px 间距 = 218px），收小一号才装得下 */
+  .hud-right{gap:6px}.tool{width:30px;height:30px;border-radius:9px}
+  .badge-layer{padding-top:58px}   /* 徽章行下移，别盖住右上角按钮（原来会挡住编辑键，点不动） */
+  .dock{bottom:16px}.dock button{min-width:52px;padding:6px}
+  .corner{bottom:88px}            /* 抬到导航条上方：原来 20px 会压住「全屋」按钮 */
+  /* 工具条：原来 width:max-content 在 390px 上撑成 1991px，整条跑出屏幕外。
+     手机上改成单行横向滚动（换行会占掉 250px 高，把画布盖住），「完成」钉在右边 */
+  .editbar{top:8px;left:8px;right:8px;transform:translateY(-160%);width:auto;max-width:none;
+           flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;overflow-y:hidden;
+           -webkit-overflow-scrolling:touch;scrollbar-width:none;touch-action:pan-x}
+  .editbar::-webkit-scrollbar{display:none}
+  .editbar .eb-done{position:sticky;right:0;box-shadow:-10px 0 12px -8px rgba(8,22,48,.9)}
   body.editing .editbar{transform:translateY(0)}
-  .prop-panel{width:100%}
+  /* 属性面板：手机上改成底部抽屉（原来 width:100% 会把整块画布盖住，选完房间就看不见图了） */
+  .prop-panel{left:0;right:0;top:auto;bottom:0;width:auto;max-width:none;max-height:58vh;
+              border-left:none;border-top:1px solid rgba(255,255,255,.14);border-radius:16px 16px 0 0;
+              transform:translateY(105%);box-shadow:0 -14px 40px rgba(8,22,48,.45)}
+  .prop-panel.open{transform:translateY(0)}
+  /* 画布顶到工具条下面：垂直居中会让画布正好落在底部抽屉后面 */
+  .edit-stage{align-items:flex-start}
+}
+/* 手机 App（刘海屏 / 手势条）：把顶栏和底部导航从安全区里让出来 */
+@supports(padding:max(0px)){
+  @media(max-width:720px){
+    .hud{padding-top:max(16px,env(safe-area-inset-top))}
+    .dock{bottom:max(16px,env(safe-area-inset-bottom))}
+    .corner{bottom:calc(88px + env(safe-area-inset-bottom))}
+    .badge-layer{padding-top:calc(58px + env(safe-area-inset-top))}
+  }
 }

@@ -890,9 +890,9 @@ function defaultConfig(){
     image:null,
     imageBox:{x:0,y:0,w:1000,h:880},
     rooms:[
-      {id:'r_kitchen',name:'厨房',  x:285,y:60, w:285,h:160,pts:[[285,60],[570,60],[570,220],[285,220]],color:'#7cc4ff',env:'sensor.example_temperature'},
+      {id:'r_kitchen',name:'厨房',  x:285,y:60, w:285,h:160,pts:[[285,60],[570,60],[570,220],[285,220]],color:'#7cc4ff',env:'sensor.miaomiaoc_cn_blt_3_177bsc2tke800_t2_temperature_p_2_1'},
       {id:'r_dining', name:'餐厅',  x:285,y:220,w:285,h:180,pts:[[285,220],[570,220],[570,400],[285,400]],color:'#7cc4ff'},
-      {id:'r_bedA',   name:'次卧',  x:578,y:60, w:342,h:305,pts:[[578,60],[920,60],[920,365],[578,365]],color:'#a78bfa',occ:'binary_sensor.example_presence'},
+      {id:'r_bedA',   name:'次卧',  x:578,y:60, w:342,h:305,pts:[[578,60],[920,60],[920,365],[578,365]],color:'#a78bfa',occ:'binary_sensor.linp_cn_blt_3_1jv5uqr3gcc00_es2_occupancy_status_p_2_1078'},
       {id:'r_bath',   name:'卫生间',x:720,y:365,w:200,h:155,pts:[[720,365],[920,365],[920,520],[720,520]],color:'#38bdf8',light:'light.yeelink_cn_589571075_v6_s_2_light'},
       {id:'r_bedB',   name:'主卧',  x:635,y:520,w:285,h:260,pts:[[635,520],[920,520],[920,780],[635,780]],color:'#a78bfa'},
       {id:'r_living', name:'客厅',  x:285,y:400,w:350,h:380,pts:[[285,400],[635,400],[635,780],[285,780]],color:'#34d399'},
@@ -916,7 +916,7 @@ function defaultConfig(){
       {id:'d14',name:'书房窗帘',   x:70, y:520, icon:'curtain', type:'curtain', cat:'curtain', entity:'cover.dooya_cn_746904878_m1p_s_2_curtain'}
     ],
     badges:[
-      {id:'b1',name:'室内温度', x:120,y:70, icon:'sun',  entity:'sensor.example_temperature',unit:'°C'},
+      {id:'b1',name:'室内温度', x:120,y:70, icon:'sun',  entity:'sensor.miaomiaoc_cn_blt_3_177bsc2tke800_t2_temperature_p_2_1',unit:'°C'},
       {id:'b2',name:'湿度',    x:120,y:130,icon:'cloud',entity:'',unit:'%'},
       {id:'b3',name:'空气质量',x:120,y:190,icon:'leaf', entity:'',unit:''}
     ],
@@ -2073,15 +2073,49 @@ window.addEventListener('click',e=>{
 });
 $('micBtn').addEventListener('click',()=>toast('语音控制未接入'));
 
+/* 手势统一走 Pointer Events：触摸屏不会补发 mousemove，老写法在手机上既转不动也拖不动。
+   单指/左键 = 旋转视角；双指捏合 = 缩放（替代只有桌面的 wheel）。 */
 let dragging=false,sx=0,sy=0,srx=0,srz=0;
+let dragPid=null;                     // 正在旋转的那根手指/鼠标
+const pinchPts=new Map();             // 场景上按住的指针位置（用于捏合）
+let pinchD0=0,pinchZ0=0;
 const scene=$('scene');
-scene.addEventListener('mousedown',e=>{
+scene.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse' && e.button!==0) return;
+  pinchPts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinchPts.size===2){                                  // 第二根手指落下 → 改判为捏合缩放
+    const [a,b]=[...pinchPts.values()];
+    pinchD0=Math.hypot(a.x-b.x,a.y-b.y); pinchZ0=zoom;
+    dragging=false; dragPid=null; scene.classList.remove('dragging');
+    return;
+  }
+  if(pinchPts.size>2) return;
   if(document.body.classList.contains('editing')) return;
   if(e.target.closest('.marker,.badge-pin,button,.room-lamp,.lamp3d,.heater3d,.hood3d')) return;
-  dragging=true;sx=e.clientX;sy=e.clientY;srx=rx;srz=rz;scene.classList.add('dragging');$('hint').classList.add('hide');
+  dragging=true;dragPid=e.pointerId;sx=e.clientX;sy=e.clientY;srx=rx;srz=rz;
+  scene.classList.add('dragging');$('hint').classList.add('hide');
+  try{ scene.setPointerCapture(e.pointerId); }catch(_){}
 });
-window.addEventListener('mousemove',e=>{ if(!dragging)return; rz=srz-(e.clientX-sx)*.28; rx=Math.max(18,Math.min(74,srx-(e.clientY-sy)*.22)); applyView(); });
-window.addEventListener('mouseup',()=>{ if(dragging){dragging=false;scene.classList.remove('dragging');} });
+window.addEventListener('pointermove',e=>{
+  if(pinchPts.has(e.pointerId)) pinchPts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinchPts.size>=2){                                   // 捏合：按两指间距比例缩放
+    if(!pinchD0) return;
+    const [a,b]=[...pinchPts.values()];
+    const d=Math.hypot(a.x-b.x,a.y-b.y);
+    if(d>0){ zoom=Math.max(baseScale*.5,Math.min(1.8,pinchZ0*(d/pinchD0))); applyView(); }
+    return;
+  }
+  if(!dragging||e.pointerId!==dragPid) return;
+  if(e.cancelable) e.preventDefault();
+  rz=srz-(e.clientX-sx)*.28; rx=Math.max(18,Math.min(74,srx-(e.clientY-sy)*.22)); applyView();
+});
+function endSceneGesture(e){
+  if(e) pinchPts.delete(e.pointerId);
+  if(pinchPts.size<2) pinchD0=0;
+  if(dragging && (!e || e.pointerId===dragPid)){ dragging=false; dragPid=null; scene.classList.remove('dragging'); }
+}
+window.addEventListener('pointerup',endSceneGesture);
+window.addEventListener('pointercancel',endSceneGesture);
 scene.addEventListener('wheel',e=>{ if(document.body.classList.contains('editing'))return; e.preventDefault(); zoom=Math.max(baseScale*.5,Math.min(1.8,zoom+(e.deltaY<0?baseScale*.07:-baseScale*.07))); applyView(); },{passive:false});
 window.addEventListener('resize',()=>{calcBase();syncEditTop();applyEditScale();badgePutBack();});
 
@@ -2227,9 +2261,10 @@ function endBadgeDrag(){
 window.addEventListener('pointerup',endBadgeDrag);
 window.addEventListener('pointercancel',endBadgeDrag);
 
-/* 3D 视图中直接拖动吸顶灯改位置：小位移仍视为点击开关，超过 4px 才进入拖动 */
-let lampDragId=null,lampDsx=0,lampDsy=0,lampStart={x:0,y:0},lampMoved=false,suppressLampClick=0;
-$('plan').addEventListener('mousedown',e=>{
+/* 3D 视图中直接拖动吸顶灯改位置：小位移仍视为点击开关，超过 4px 才进入拖动（鼠标/手指通用） */
+let lampDragId=null,lampDsx=0,lampDsy=0,lampStart={x:0,y:0},lampMoved=false,suppressLampClick=0,lampPid=null;
+$('plan').addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse' && e.button!==0) return;
   if(document.body.classList.contains('editing'))return;
   const rp=raisedPick(e);
   if(rp && !(rp.classList.contains('lamp3d')||rp.classList.contains('heater3d')||rp.classList.contains('hood3d'))){
@@ -2239,14 +2274,16 @@ $('plan').addEventListener('mousedown',e=>{
   if(!ll){ if(rp) e.stopPropagation(); return; }   // 命中但不可拖（房间灯）：也别让地面把这手当成转场景
   const d=CFG.devices.find(x=>x.id===ll.dataset.dev);
   if(!d){ e.stopPropagation(); return; }   // 房间灯（data-light）不可拖：但别让地面把这下手势当成转场景
-  lampDragId=d.id; lampDsx=e.clientX; lampDsy=e.clientY; lampStart={x:d.x,y:d.y}; lampMoved=false;
+  lampDragId=d.id; lampDsx=e.clientX; lampDsy=e.clientY; lampStart={x:d.x,y:d.y}; lampMoved=false; lampPid=e.pointerId;
   e.stopPropagation();
 });
-window.addEventListener('mousemove',e=>{
+window.addEventListener('pointermove',e=>{
   if(!lampDragId)return;
+  if(lampPid!=null && e.pointerId!==lampPid) return;
   const d=CFG.devices.find(x=>x.id===lampDragId); if(!d)return;
   if(!lampMoved && Math.hypot(e.clientX-lampDsx,e.clientY-lampDsy)<4) return;
   lampMoved=true;
+  if(e.cancelable) e.preventDefault();
   const z=zoom||1, cr=Math.max(.25,Math.cos(rx*Math.PI/180)), ar=rz*Math.PI/180;
   const A=(e.clientX-lampDsx)/z, B=(e.clientY-lampDsy)/(z*cr);
   const lx=A*Math.cos(ar)+B*Math.sin(ar);
@@ -2256,19 +2293,24 @@ window.addEventListener('mousemove',e=>{
   const el=$('plan').querySelector(`.lamp3d[data-dev="${lampDragId}"],.heater3d[data-dev="${lampDragId}"],.hood3d[data-dev="${lampDragId}"]`);
   if(el){ el.style.left=d.x+'px'; el.style.top=d.y+'px'; }
 });
-window.addEventListener('mouseup',()=>{
+function endLampDrag(){
   if(lampDragId){
     if(lampMoved){ suppressLampClick=Date.now()+300; saveConfig(true); }
-    lampDragId=null;
+    lampDragId=null; lampPid=null;
   }
-});
+}
+window.addEventListener('pointerup',endLampDrag);
+window.addEventListener('pointercancel',endLampDrag);
 
 /* ---------- 3D 视图交互 ---------- */
-/* 悬停：抬升元素按自算命中加 .hot（CSS 里与 :hover 同款），避免只亮半截 */
-$('plan').addEventListener('mousemove',e=>{
+/* 悬停：抬升元素按自算命中加 .hot（CSS 里与 :hover 同款），避免只亮半截。
+   只认鼠标——触摸没有悬停，合成出来的 mousemove 会把高亮一直留在某个器件上。 */
+$('plan').addEventListener('pointermove',e=>{
+  if(e.pointerType!=='mouse'){ setHot(null); return; }
   if(document.body.classList.contains('editing') || lampDragId || dragging){ setHot(null); return; }
   setHot(raisedPick(e));
 });
+$('plan').addEventListener('pointerleave',()=>setHot(null));
 $('plan').addEventListener('mouseleave',()=>setHot(null));
 
 $('plan').addEventListener('click',async e=>{
@@ -2512,6 +2554,7 @@ function renderEditCanvas(){
   c.innerHTML=rooms+wins+furn+devs+bdg+vtx;
 }
 let dragEl=null,dragMode=null,dsx=0,dsy=0,dragPts=null,dragRoomId=null,dragVi=-1,dragScale=1,dragPtsVtx={x:0,y:0};
+let canvasPid=null;                 // 画布拖拽用的那根指针（手指/鼠标）
 let dragFh=null,dragFurnId=null,dragFurnStart=null,dragCenter={x:0,y:0};
 let dragOldWallStyles=null;
 function snapPt(x,y,roomId,vi){
@@ -2576,7 +2619,9 @@ function syncVtxProp(){
   if($('p_vx')) $('p_vx').value=Math.round(r.pts[selVtx][0]);
   if($('p_vy')) $('p_vy').value=Math.round(r.pts[selVtx][1]);
 }
-$('editCanvas').addEventListener('mousedown',e=>{
+$('editCanvas').addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse' && e.button!==0) return;
+  canvasPid=e.pointerId;
   if(addVtxMode){
     const p=canvasPoint(e), r=targetRoomFromEvent(e,p);
     if(!r){ toast('请点在房间内，或先选中一个房间'); return; }
@@ -2632,8 +2677,10 @@ $('editCanvas').addEventListener('mousedown',e=>{
   e.preventDefault();
   renderEditCanvas(); openProp(kind,id);
 });
-window.addEventListener('mousemove',e=>{
+window.addEventListener('pointermove',e=>{
   if(!dragMode)return;
+  if(canvasPid!=null && e.pointerId!==canvasPid) return;
+  if(e.cancelable) e.preventDefault();
   const k=dragScale||1, dx=(e.clientX-dsx)/k, dy=(e.clientY-dsy)/k;
   if(dragMode==='furnHandle'){
     const f=(CFG.furn||[]).find(x=>x.id===dragFurnId)
@@ -2688,14 +2735,17 @@ window.addEventListener('mousemove',e=>{
     }
   }
 });
-window.addEventListener('mouseup',()=>{
+function endCanvasDrag(){
+  canvasPid=null;
   if(dragMode){
     // 设备/徽章清理临时起点
     if(selEdit&&selEdit.type!=='room'&&selEdit.type!=='wall'){ const o=getObj(selEdit.type,selEdit.id); if(o){delete o.x0;delete o.y0;} }
     if(dragOldWallStyles){ migrateWallStyles(dragOldWallStyles); dragOldWallStyles=null; }
     dragMode=null; dragEl=null; saveConfig(true);
   }
-});
+}
+window.addEventListener('pointerup',endCanvasDrag);
+window.addEventListener('pointercancel',endCanvasDrag);
 // 双击顶点 → 删除（至少保留 3 点）
 function editCanvasDbl(e){
   const vtx=e.target.closest('.ec-vtx');
@@ -2714,7 +2764,18 @@ function editCanvasDbl(e){
     renderEditCanvas(); openProp('room',r.id); saveConfig(true); toast('已在双击位置添加顶点，可输入 X/Y 精确定位');
   }
 }
-$('editCanvas').addEventListener('dblclick',editCanvasDbl);
+let _tapT=0,_tapX=0,_tapY=0,_dblAt=0;
+$('editCanvas').addEventListener('pointerup',e=>{
+  if(e.pointerType==='mouse') return;               // 鼠标交给原生 dblclick
+  const now=Date.now();
+  if(now-_tapT<380 && Math.hypot(e.clientX-_tapX,e.clientY-_tapY)<26){
+    _tapT=0; _dblAt=now; editCanvasDbl(e);          // 触摸双击：删顶点 / 房间内加点
+  }else{ _tapT=now; _tapX=e.clientX; _tapY=e.clientY; }
+});
+$('editCanvas').addEventListener('dblclick',e=>{
+  if(Date.now()-_dblAt<600) return;                 // 触摸那一下已经处理过，别再删一次
+  editCanvasDbl(e);
+});
 function getObj(kind,id){
   if(kind==='room') return CFG.rooms.find(r=>r.id===id);
   if(kind==='device') return CFG.devices.find(d=>d.id===id);
