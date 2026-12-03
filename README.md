@@ -8,6 +8,11 @@
 
 **不需要装附加组件，不需要改后端，不写数据库。** 所有文件就是 4 个静态文件 + 一组图标。
 
+**下载**：[最新 Release 的 zip](https://github.com/spt11cn/smart-home-3d-panel/releases/latest)　｜　**clone**：
+```bash
+git clone https://github.com/spt11cn/smart-home-3d-panel.git
+```
+
 ---
 
 ## 一、包里有什么
