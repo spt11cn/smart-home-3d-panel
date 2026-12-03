@@ -1,0 +1,14 @@
+########################################################################
+# 智能家居 3D 户型面板 —— 侧边栏注册
+# 用法：整段粘到 /config/configuration.yaml 末尾（panel_custom: 必须顶格）。
+# 如果里面已经有 panel_custom:，只把这个列表项（- name: 起）接到已有列表下面。
+########################################################################
+panel_custom:
+  - name: smart-home-3d
+    sidebar_title: 智能家居
+    sidebar_icon: mdi:home-automation
+    url_path: smart-home-3d
+    module_url: /local/smart-home/panel3d.js
+    embed_iframe: false
+    trust_external: false
+    require_admin: false

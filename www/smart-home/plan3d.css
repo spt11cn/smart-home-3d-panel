@@ -1,0 +1,765 @@
+/* ============ 3D 样板间（深蓝沉浸 + CSS 3D 玻璃墙 + 家具） ============ */
+:root{
+  --rx:62deg; --rz:-42deg; --zoom:1;
+  --glass: rgba(214,230,252,.13);
+  --glass-line: rgba(224,238,255,.40);
+  --hud-text:#eaf2ff; --hud-dim:rgba(219,234,255,.62);
+  --primary:#7cc4ff; --on:#67e8c3;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  background:radial-gradient(ellipse at 50% 38%,#3a3a4e 0%,#23243a 42%,#141526 100%);
+  color:var(--hud-text);-webkit-font-smoothing:antialiased;user-select:none;
+}
+.icon{width:1.2em;height:1.2em;fill:currentColor;flex:none;vertical-align:middle}
+.app{position:relative;width:100vw;height:100vh;overflow:hidden}
+
+/* ---------- 顶部 HUD ---------- */
+.hud{position:absolute;inset:0 0 auto 0;display:flex;justify-content:space-between;align-items:flex-start;padding:20px 30px;z-index:30;pointer-events:none}
+.hud-left,.hud-right{pointer-events:auto}
+.house-title{font-size:26px;font-weight:750;letter-spacing:-.5px;display:flex;align-items:center;gap:8px;text-shadow:0 2px 10px rgba(0,0,0,.15)}
+.house-title .sun{width:23px;height:23px;color:#ffd166;fill:#ffd166}
+.house-title span{font-weight:500;font-size:20px}
+.hud-line{display:flex;flex-wrap:wrap;gap:18px;margin-top:10px;font-size:12px;color:var(--hud-dim)}
+.hud-line span{display:flex;align-items:center;gap:5px}
+.hud-line .icon{width:14px;height:14px;color:rgba(190,220,255,.7)}
+.hud-line b{font-weight:600;color:#dcecff}
+.forecast{display:flex;gap:22px;margin-top:16px}
+.forecast>div{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:48px;font-size:11px;color:var(--hud-dim)}
+.forecast>div span{font-size:10px;opacity:.8}
+.forecast .icon{width:17px;height:17px;color:#ffd166;fill:#ffd166;margin:2px 0}
+.forecast small{font-size:10px;color:rgba(226,239,255,.78)}
+.hud-right{display:flex;align-items:center;gap:12px}
+.conn{display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(8px);padding:8px 12px;border-radius:20px;font-size:11px;color:rgba(230,242,255,.85)}
+.conn i{width:7px;height:7px;border-radius:50%;background:var(--on);box-shadow:0 0 8px var(--on)}
+.conn.off i{background:#ff8b8b;box-shadow:0 0 8px #ff8b8b}
+.tools{display:flex;gap:7px}
+.tool{width:34px;height:34px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.10);color:#e6f1ff;cursor:pointer;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(8px);transition:.18s}
+.tool:hover{background:rgba(255,255,255,.22);transform:translateY(-1px)}
+.tool.spin .icon{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---------- 3D 舞台 ---------- */
+.scene{position:absolute;inset:0;perspective:1500px;perspective-origin:50% 50%;overflow:hidden;cursor:grab}
+.scene.dragging{cursor:grabbing}
+.scene-glow{position:absolute;left:50%;top:50%;width:1000px;height:1000px;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,206,140,.16),rgba(150,170,230,.06) 45%,transparent 68%);pointer-events:none}
+.scene::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 42%,transparent 40%,rgba(8,10,26,.5) 100%)}
+/* 图形整体缩一档，上沿让出徽章条的位置（缩放比例在 calcBase() 里同步） */
+.plan-center{position:absolute;left:50%;top:52%;width:0;height:0}
+.plan{
+  position:absolute;left:-500px;top:-440px;width:1000px;height:880px;
+  transform-style:preserve-3d;
+  transform:rotateX(var(--rx)) rotateZ(var(--rz)) scale(var(--zoom));
+  transition:transform .55s cubic-bezier(.2,.8,.2,1);
+}
+.scene.dragging .plan{transition:none}
+.plan.nofx{transition:none!important}
+
+/* 地板：连通的整体底座（十字/凸字形） */
+.base-slab{position:absolute;border-radius:10px;background:linear-gradient(150deg,rgba(224,238,255,.26),rgba(176,206,244,.12));border:2px solid rgba(228,242,255,.38);box-shadow:inset 0 0 40px rgba(255,255,255,.07),0 26px 50px rgba(8,24,54,.28)}
+.base-slab.s1{left:285px;top:60px;width:635px;height:720px}         /* 主体：厨房餐厅+次卧+客厅+卫生间+主卧 */
+.base-slab.s2{left:30px;top:495px;width:255px;height:285px}         /* 左下书房凸出 */
+.base-slab.s3{left:400px;top:780px;width:235px;height:100px}        /* 下方阳台凸出 */
+.room-zone{position:absolute;transform-style:preserve-3d}
+.floor-label{position:absolute;left:14px;top:10px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:#f2f8ff;text-shadow:0 2px 6px rgba(0,20,50,.4);white-space:nowrap;transform:translateZ(6px) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx)))}
+.floor-label .rm-dot{width:7px;height:7px;border-radius:50%;background:var(--on);box-shadow:0 0 7px var(--on)}
+.floor-label .rm-dot.idle{background:rgba(220,235,255,.55);box-shadow:none}
+.floor-label small{font-size:10px;font-weight:500;color:rgba(230,242,255,.75)}
+.floor-label.lit b{color:#ffe9a8}
+.room-light-btn{width:20px;height:20px;margin-left:2px;padding:0;border:1px solid rgba(255,220,140,.55);border-radius:50%;background:rgba(20,36,64,.82);color:#ffd166;display:flex;align-items:center;justify-content:center;cursor:pointer;transform:translateZ(2px)}
+.room-light-btn .icon{width:12px;height:12px}
+.room-light-btn.on{background:rgba(255,196,84,.28);border-color:#ffd166;box-shadow:0 0 10px rgba(255,196,84,.45)}
+.room-lamp{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:rgba(120,140,170,.25);border:1px solid rgba(220,235,255,.35);transform:translateZ(74px);display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;transition:.25s}
+.room-lamp i{width:9px;height:9px;border-radius:50%;background:rgba(220,235,255,.55)}
+.room-lamp.on{background:rgba(255,205,102,.35);border-color:rgba(255,225,150,.9);box-shadow:0 0 18px 6px rgba(255,196,84,.35)}
+.room-lamp.on i{background:#fff3c4;box-shadow:0 0 10px 3px rgba(255,225,150,.8)}
+
+/* 立体方块（家具 / 玻璃墙） */
+.bx{position:absolute;transform-style:preserve-3d;transform:translateZ(var(--z0,0px)) rotateZ(var(--rot,0deg));pointer-events:none}
+.bx i{position:absolute;display:block;background:var(--c2,rgba(200,220,245,.16))}
+.bx .bt{left:0;top:0;width:100%;height:100%;transform:translateZ(var(--h));background:var(--c1,rgba(255,255,255,.3))}
+.bx .bf{left:0;top:100%;width:100%;height:var(--h);transform-origin:top center;transform:rotateX(90deg)}
+.bx .bb{left:0;top:0;width:100%;height:var(--h);transform-origin:top center;transform:rotateX(90deg);filter:brightness(.82)}
+.bx .bl{left:0;top:0;width:var(--d);height:var(--h);transform-origin:0 0;transform:rotateZ(90deg) rotateX(90deg);filter:brightness(.9)}
+.bx .br{left:100%;top:0;width:var(--d);height:var(--h);transform-origin:0 0;transform:rotateZ(90deg) rotateX(90deg);filter:brightness(.78)}
+/* 门窗洞口一侧不画墙厚截面，并去掉该侧的 1px 亮边：
+   否则整面墙被洞口切段后，每段边缘都描一道白线，看起来洞口左右各多一条竖线 */
+.bx.open-l .bl,.bx.open-r .br{display:none}
+.bx.open-l i{border-left-color:transparent}
+.bx.open-r i{border-right-color:transparent}
+/* 被洞口切开的分段：上下边也不描边，否则窗户四周会有一圈矩形轮廓线 */
+.bx.seg-cut i{border-top-color:transparent;border-bottom-color:transparent}
+/* 图钉/徽章层：必须是同一个 3D 上下文，图钉的 translateZ 才不会在不同视角下被压平 */
+.mk-layer{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d}
+/* 玻璃墙：亮边 + 半透明面 */
+.glass i{border:1px solid rgba(226,242,255,.62);box-shadow:inset 0 0 14px rgba(255,255,255,.12)}
+
+/* 单张竖直平面：门窗玻璃 / 窗框 / 门套（无厚度，不会在墙面上多出顶底横线） */
+.plane{position:absolute;transform-origin:0 0;background:var(--pc,#fff);pointer-events:none}
+.plane.glass-p{box-shadow:inset 0 0 16px rgba(255,255,255,.28)}
+.plane.frame-p{box-shadow:0 0 0 .5px rgba(255,255,255,.28),0 2px 5px rgba(8,22,44,.16)}
+
+/* 铝塑门玻璃：透明 + 两道斜向反光（对应照片里玻璃上窗外的亮带），四周一圈细亮边当玻璃厚度 */
+.bx.alu-glass .bf,.bx.alu-glass .bb{
+  background-image:
+    linear-gradient(104deg,rgba(255,255,255,0) 6%,rgba(255,255,255,.26) 20%,rgba(255,255,255,.04) 32%,rgba(255,255,255,0) 42%),
+    linear-gradient(104deg,rgba(190,220,244,0) 56%,rgba(216,238,253,.17) 66%,rgba(255,255,255,.04) 77%,rgba(190,220,244,0) 86%);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.28),inset 0 0 22px rgba(255,255,255,.16);
+}
+.bx.alu-glass .bt{background:rgba(206,230,248,.55)}
+
+/* 榻榻米：蔺草编织纹理（内联 SVG，离线可用） */
+.bx.tatami .bt{
+  background-color:var(--c1);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Crect width='16' height='16' fill='%23d9dfb0'/%3E%3Cg stroke='%23b3bd83' stroke-width='1'%3E%3Cpath d='M0 2h16M0 6h16M0 10h16M0 14h16'/%3E%3C/g%3E%3Cg stroke='%23eef2cf' stroke-width='1' opacity='.6'%3E%3Cpath d='M4 0v16M11 0v16'/%3E%3C/g%3E%3C/svg%3E");
+  background-size:16px 16px;
+}
+.bx.tatami .bf,.bx.tatami .bb{filter:brightness(.94)}
+.bx.tatami .bl,.bx.tatami .br{filter:brightness(.86)}
+
+/* ===== 智米智能马桶：座圈顶面（椭圆环 + 内孔）/ 后部模组（铰链缝 + 冲水键） ===== */
+/* 马桶本体各层顶面切成椭圆，叠起来就是“一体瓷白”的圆润轮廓，不再是方盒子 */
+.bx.wc-body .bt{border-radius:50%}
+/* 侧面也跟着收圆，避免椭圆顶面下面露出方形“裙边” */
+.bx.wc-body .bf{border-radius:48% 48% 6% 6%/34% 34% 4% 4%}
+.bx.wc-body .bl{border-radius:48% 4% 4% 48%/34% 4% 4% 34%}
+.bx.wc-body .br{border-radius:4% 48% 48% 4%/4% 34% 34% 4%}
+.bx.wc-seat .bt{
+  background-color:var(--c1);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23e7eef6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cellipse cx='50' cy='50' rx='47' ry='48' fill='url(%23g)' stroke='%23c6d3e3' stroke-width='1.2'/%3E%3Cellipse cx='50' cy='47' rx='29' ry='34' fill='%23ccd9e7'/%3E%3Cellipse cx='50' cy='45' rx='25' ry='30' fill='%23b2c3d5'/%3E%3Cellipse cx='50' cy='52' rx='15' ry='19' fill='%2390a5ba' fill-opacity='.55'/%3E%3C/svg%3E");
+  background-size:100% 100%;
+}
+.bx.wc-seat .bf,.bx.wc-seat .bl,.bx.wc-seat .br{filter:brightness(.97)}
+.bx.wc-tank .bt{
+  background-color:var(--c1);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Crect width='100' height='100' fill='%23f6fafd'/%3E%3Crect x='0' y='58' width='100' height='12' fill='%23e4ecf5'/%3E%3Crect x='0' y='70' width='100' height='3' fill='%23c1cedd'/%3E%3Ccircle cx='80' cy='30' r='13' fill='%23e9f0f8' stroke='%23c1cedd' stroke-width='2'/%3E%3Ccircle cx='80' cy='30' r='5' fill='%23b8c7d8'/%3E%3C/svg%3E");
+  background-size:100% 100%;
+}
+
+/* ===== 燃气灶炉头：铸铁炉圈（顶面 SVG） ===== */
+.bx.burner .bt{
+  background-color:var(--c1);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Crect width='100' height='100' rx='12' fill='%231d222b'/%3E%3Ccircle cx='50' cy='50' r='40' fill='none' stroke='%233a4350' stroke-width='7'/%3E%3Ccircle cx='50' cy='50' r='27' fill='none' stroke='%234d5969' stroke-width='6'/%3E%3Ccircle cx='50' cy='50' r='13' fill='%232b333e' stroke='%235e6b7d' stroke-width='3'/%3E%3Ccircle cx='50' cy='50' r='4.5' fill='%230d1117'/%3E%3C/svg%3E");
+  background-size:100% 100%;
+}
+
+/* ===== 橱柜台面：石英石细颗粒 ===== */
+.bx.kcab-top .bt{
+  background-color:var(--c1);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cg fill='%23b7c2d0' fill-opacity='.5'%3E%3Ccircle cx='3' cy='5' r='.7'/%3E%3Ccircle cx='13' cy='2' r='.5'/%3E%3Ccircle cx='21' cy='9' r='.6'/%3E%3Ccircle cx='7' cy='15' r='.5'/%3E%3Ccircle cx='17' cy='18' r='.7'/%3E%3Ccircle cx='24' cy='22' r='.5'/%3E%3Ccircle cx='10' cy='23' r='.6'/%3E%3C/g%3E%3C/svg%3E");
+  background-size:26px 26px;
+}
+
+/* 设备点位：米家风格——白色圆角卡片 + 分类色图标 + 状态小圆点 */
+.marker{position:absolute;width:0;height:0;transform-style:preserve-3d;cursor:pointer;pointer-events:auto}
+.marker .pin{
+  position:absolute;left:-20px;top:-20px;width:40px;height:40px;border-radius:13px;
+  background:#ffffff;border:1px solid rgba(15,23,42,.07);
+  color:var(--dc,#ff6900);display:flex;align-items:center;justify-content:center;
+  transform:translateZ(var(--mz,150px)) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx)));
+  box-shadow:0 6px 16px rgba(6,20,44,.26),0 1px 0 rgba(255,255,255,.9) inset;transition:.22s;
+}
+.marker .pin::after{content:"";position:absolute;right:-3px;bottom:-3px;width:10px;height:10px;border-radius:50%;
+  background:#cbd5e1;border:2px solid #fff;box-shadow:0 1px 3px rgba(8,22,44,.25);transition:.22s}
+.marker .pin .icon{width:21px;height:21px}
+/* 实拍小图版图钉：白卡片里嵌一张产品图 */
+.marker .pin.has-img{left:-22px;top:-22px;width:44px;height:44px;border-radius:14px;padding:4px;
+  background:#fff;border:1px solid rgba(15,23,42,.09)}
+.marker .pin .pim{width:100%;height:100%;object-fit:cover;border-radius:10px;display:block;background:#fff}
+.marker:hover .pin,.marker.hot .pin{transform:translateZ(calc(var(--mz,150px) + 16px)) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx))) scale(1.1)}
+.marker.on .pin{background:var(--dc,#ff6900);border-color:transparent;color:#fff;
+  box-shadow:0 6px 18px rgba(6,20,44,.3),0 0 0 4px rgba(255,255,255,.10)}
+.marker.on .pin.has-img{background:#fff;border-color:transparent;
+  box-shadow:0 6px 18px rgba(6,20,44,.3),0 0 0 3px var(--dc,#ff6900),0 0 16px 2px var(--dc,#ff6900)}
+.marker.on .pin::after{background:#22c55e}
+.marker.sel .pin{outline:2px solid #ffd166;outline-offset:3px}
+.marker.hidden{visibility:hidden;pointer-events:none}
+.marker .tip{position:absolute;left:50%;top:-34px;pointer-events:none;white-space:nowrap;font-size:11px;color:#fff;background:rgba(18,38,72,.88);border:1px solid rgba(255,255,255,.16);padding:4px 8px;border-radius:7px;opacity:0;transition:.18s;transform:translateX(-50%) translateZ(calc(var(--mz,150px) + 12px)) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx)))}
+.marker:hover .tip,.marker.hot .tip{opacity:1}
+.marker .stem{position:absolute;left:-1px;top:-1px;width:2px;height:var(--mz,150px);transform-origin:top center;transform:rotateX(90deg);background:linear-gradient(to bottom,rgba(140,220,255,.5),rgba(140,220,255,0));pointer-events:none}
+
+/* 视角工具 */
+.hint{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);font-size:11px;color:rgba(226,240,255,.55);background:rgba(18,40,78,.25);border:1px solid rgba(255,255,255,.10);padding:6px 14px;border-radius:18px;pointer-events:none;backdrop-filter:blur(5px);z-index:20;transition:.4s}
+.hint.hide{opacity:0}
+
+/* ---------- 底部导航 ---------- */
+.dock{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);display:flex;gap:6px;background:rgba(18,40,78,.42);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(16px);padding:7px;border-radius:18px;box-shadow:0 12px 32px rgba(10,25,55,.28);z-index:30}
+.dock button{border:none;background:transparent;color:rgba(226,240,255,.62);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:62px;padding:7px 10px;border-radius:12px;font-size:11px;transition:.2s}
+.dock button .icon{width:20px;height:20px}
+.dock button:hover{color:#fff;background:rgba(255,255,255,.08)}
+.dock button.active{color:#fff;background:rgba(124,196,255,.24);box-shadow:inset 0 0 0 1px rgba(160,215,255,.3)}
+
+.corner{position:absolute;bottom:30px;width:42px;height:42px;border-radius:50%;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.10);color:#eaf3ff;backdrop-filter:blur(8px);cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:30;transition:.2s}
+.corner:hover{background:rgba(255,255,255,.22);transform:scale(1.05)}
+.corner.left{left:28px}.corner.right{right:28px}
+
+/* ---------- 抽屉 ---------- */
+.drawer{position:absolute;right:0;top:0;bottom:0;width:340px;max-width:88vw;background:rgba(20,44,82,.86);border-left:1px solid rgba(255,255,255,.14);backdrop-filter:blur(20px);z-index:50;transform:translateX(105%);transition:transform .35s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;box-shadow:-12px 0 40px rgba(8,22,48,.3)}
+.drawer.open{transform:translateX(0)}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;padding:20px 20px 14px;border-bottom:1px solid rgba(255,255,255,.10)}
+.drawer-head h2{font-size:16px;font-weight:700}
+.drawer-body{padding:16px 20px;overflow:auto;flex:1}
+.sec-title{font-size:11px;color:rgba(220,235,255,.55);text-transform:uppercase;letter-spacing:.6px;margin:10px 0 10px;display:flex;align-items:center;gap:8px}
+.badge{font-size:10px;background:rgba(255,255,255,.12);border-radius:10px;padding:2px 7px;color:rgba(230,242,255,.8)}
+.scene-list{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:20px}
+.scene-btn{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);color:#eaf4ff;border-radius:11px;padding:11px 8px;font-size:12px;cursor:pointer;transition:.18s}
+.scene-btn:hover{background:rgba(124,196,255,.26);transform:translateY(-1px)}
+.scene-btn.busy{opacity:.5;pointer-events:none}
+.dev-list{display:flex;flex-direction:column;gap:5px}
+.dev-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:11px;cursor:pointer;transition:.16s;border:1px solid transparent}
+.dev-row:hover,.dev-row.sel{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.12)}
+.dev-row .di{width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.10);display:flex;align-items:center;justify-content:center;flex:none;color:var(--dc,#dcecff)}
+.dev-row .di.has-img{background:#fff;padding:2px;border-radius:9px}
+.dev-row .di.has-img .pim{width:26px;height:26px;border-radius:7px;object-fit:cover;display:block}
+.dev-row.on .di{color:#fff;background:var(--dc,#ff6900)}
+.dev-row.on .di.has-img{background:#fff;box-shadow:0 0 0 2px var(--dc,#ff6900)}
+.dev-row .dn{flex:1;font-size:12px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dev-row .dr{font-size:10px;color:rgba(220,235,255,.5)}
+.dev-row .mini{width:30px;height:17px;border-radius:12px;background:rgba(255,255,255,.18);border:none;position:relative;cursor:pointer;flex:none;transition:.2s}
+.dev-row .mini::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.dev-row .mini.on{background:#4fd6ac}
+.dev-row .mini.on::after{left:15px}
+
+/* ---------- 设备控制浮层 ---------- */
+.detail{position:absolute;right:28px;bottom:92px;width:300px;max-width:calc(100vw - 56px);background:rgba(18,40,78,.86);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(18px);border-radius:16px;padding:16px;z-index:40;box-shadow:0 16px 40px rgba(8,22,48,.35);transform:translateY(14px);opacity:0;pointer-events:none;transition:.28s}
+.detail.show{transform:translateY(0);opacity:1;pointer-events:auto}
+.detail-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.detail-head .tool{margin-left:auto;width:28px;height:28px}
+.detail-ico{width:38px;height:38px;border-radius:11px;background:rgba(255,255,255,.10);color:var(--dc,#bfe4ff);display:flex;align-items:center;justify-content:center;flex:none}
+.detail-ico.has-img{background:#fff;padding:3px}
+.detail-ico.has-img .pim{width:32px;height:32px;border-radius:9px;object-fit:cover;display:block}
+.detail-ico .icon{width:20px;height:20px}
+.detail-name{font-size:14px;font-weight:700}
+.detail-sub{font-size:10px;color:rgba(220,235,255,.5);margin-top:2px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.detail-state{font-size:12px;color:rgba(230,242,255,.8);background:rgba(255,255,255,.07);border-radius:9px;padding:9px 11px;margin-bottom:11px}
+.detail-state b{color:#8affdf}
+.detail-ctrl{display:flex;gap:7px;flex-wrap:wrap}
+.ctrl{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);color:#eaf4ff;border-radius:9px;padding:8px 10px;font-size:11px;cursor:pointer;display:flex;align-items:center;gap:5px;transition:.18s;flex:1;justify-content:center;min-width:68px}
+.ctrl:hover{background:rgba(124,196,255,.26)}
+.ctrl.primary{background:rgba(79,214,172,.24);border-color:rgba(138,255,223,.4);color:#dffff5}
+.ctrl .icon{width:14px;height:14px}
+.ctrl.busy{opacity:.5;pointer-events:none}
+/* 温控/浴霸的分段控制（模式、温度） */
+.hc-sec{flex:0 0 100%;margin-top:9px}
+.hc-sec .lbl{font-size:10px;color:rgba(210,230,255,.62);margin-bottom:6px;letter-spacing:.3px}
+.hc-sec .row{display:flex;gap:6px;flex-wrap:wrap}
+.hc-sec .row .ctrl{flex:1 1 62px}
+.ctrl.on{background:rgba(124,196,255,.30);border-color:rgba(150,215,255,.62);color:#fff}
+
+.toast{position:absolute;left:50%;top:110px;transform:translate(-50%,-10px);background:rgba(18,40,78,.92);border:1px solid rgba(255,255,255,.14);color:#fff;padding:10px 18px;border-radius:11px;font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);opacity:0;transition:.3s;pointer-events:none;z-index:99}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* 平面模式 */
+body.flat .plan{transform:rotateX(0deg) rotateZ(0deg) scale(var(--zoom))}
+body.flat .marker .pin,body.flat .marker .tip,body.flat .floor-label{transform:none}
+body.flat .marker .pin{left:-18px;top:-18px;width:36px;height:36px;border-radius:11px}
+body.flat .marker .pin.has-img{left:-20px;top:-20px;width:40px;height:40px;border-radius:12px;padding:3px}
+body.flat .marker .pin .pim{border-radius:9px}
+body.flat .marker .stem{display:none}
+body.flat .bx{display:none}
+
+/* ============ 徽章（整屏浮层，位置可自由摆放） ============ */
+/* 徽章层是 .app 的直接子层（不在 3D 舞台里，不受 perspective / 3D 变换影响），
+   铺满整屏但不吃事件；每张卡片是一个徽章，按住就能拖到页面任意位置。
+   没摆过的（没有 bx/by）按普通流排在顶部一行；摆过的用百分比坐标绝对定位，
+   百分比按整屏算，换分辨率也不会跑出屏幕。 */
+.badge-layer{
+  position:absolute;inset:0;z-index:34;pointer-events:none;   /* 高于顶栏/底栏(30)，拖到页头也不会被盖住 */
+  display:flex;justify-content:center;align-items:flex-start;align-content:flex-start;
+  flex-wrap:wrap;gap:9px;row-gap:7px;padding:20px 30px 0;
+}
+/* 编辑态：徽章同样可以自由摆放（在工具条以下、整页范围内拖），
+   没摆过的仍先排在工具条下面；只有画布让位按未摆放那一行算 */
+body.editing .badge-layer{padding-top:var(--hudEditTop,72px)}
+body.editing .badge-pin{cursor:grab}
+body.editing .hud{display:none}
+.badge-pin{position:relative;flex:0 0 auto;pointer-events:auto;display:flex;cursor:grab;touch-action:none;
+  border-radius:11px;outline:1px dashed transparent;outline-offset:3px;transition:outline-color .16s}
+.badge-pin:hover{outline-color:rgba(160,215,255,.45)}   /* 悬停时勾一圈虚线，提示“可以拖” */
+.badge-pin.placed{position:absolute;transform:translate(-50%,-50%);margin:0}
+.badge-pin.dragging{cursor:grabbing;z-index:6}
+.badge-pin.dragging .badge-card{transform:translateY(-2px) scale(1.03);border-color:rgba(160,220,255,.9);
+  box-shadow:0 16px 34px rgba(4,14,34,.6),0 0 18px rgba(124,196,255,.45)}
+.badge-card{
+  position:relative;display:flex;align-items:center;gap:7px;white-space:nowrap;
+  background:rgba(14,33,66,.94);border:1px solid rgba(150,215,255,.5);border-radius:10px;
+  padding:6px 10px;box-shadow:0 8px 20px rgba(8,24,54,.45),inset 0 1px 0 rgba(255,255,255,.06);
+  transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease;
+}
+.badge-pin:hover .badge-card{transform:translateY(-2px);border-color:rgba(160,220,255,.75);box-shadow:0 12px 26px rgba(8,24,54,.5),0 0 16px rgba(124,196,255,.28)}
+.badge-card .bic{width:14px;height:14px;color:#8ad4ff;flex:0 0 auto}
+.badge-card .btx{font-size:10px;color:rgba(220,238,255,.72)}
+.badge-card .bval{font-size:13px;font-weight:750;color:#fff}
+.badge-card.on{border-color:rgba(138,255,223,.55);box-shadow:0 8px 20px rgba(8,24,54,.4),0 0 16px rgba(103,232,195,.35)}
+@media (max-height:740px){ .badge-layer{gap:7px;padding-top:12px} .badge-card{padding:4px 8px} }
+
+/* 多边形房间地板（3D 视图）——墙沿边生成，闭合轮廓 */
+.room-shape{position:absolute;left:0;top:0;width:1000px;height:880px;overflow:visible;transform:translateZ(1px);pointer-events:none}
+.room-shape polygon{stroke-width:2.5;stroke-linejoin:round;filter:drop-shadow(0 4px 6px rgba(8,24,54,.28))}
+.room-shape polygon.room-floor.lit{stroke-width:2.2;filter:drop-shadow(0 0 10px var(--fc,rgba(255,206,84,.5)));animation:roomGlowPulse 3.6s ease-in-out infinite}
+@keyframes roomGlowPulse{0%,100%{filter:drop-shadow(0 0 8px var(--fc,rgba(255,206,84,.45)))}50%{filter:drop-shadow(0 0 14px var(--fc,rgba(255,206,84,.6)))}}
+
+/* 户型底图仅编辑模式可见（3D 成品视图不显示） */
+.floor-image{display:none}
+
+/* ============ 编辑模式 ============ */
+.edit-wrap{position:absolute;inset:0;display:none;overflow:auto;z-index:22;padding:var(--editTop,124px) 24px 24px}
+body.editing .edit-wrap{display:block}
+/* 画布在“工具条 + 徽章条”以下的区域里居中：缩小时不会贴着上面，放大后仍可滚到任意角落 */
+.edit-stage{display:flex;align-items:center;justify-content:center;
+  width:max-content;min-width:100%;min-height:100%;margin:0 auto}
+body.editing .plan-center{display:none}
+body.editing .scene{perspective:none;cursor:default}
+body.editing .scene::after{display:none}
+body.editing .dock,body.editing .corner,body.editing .hint{display:none}
+body.editing .toast{top:auto;bottom:30px}
+.edit-canvas{
+  position:relative;width:1000px;height:880px;margin:0;flex:0 0 auto;
+  background-color:rgba(16,38,72,.75);background-size:100% 100%;background-position:center;background-repeat:no-repeat;
+  border:2px dashed rgba(160,215,255,.45);border-radius:12px;box-shadow:0 24px 60px rgba(6,18,42,.4);
+  transform-origin:center center;
+}
+.edit-canvas.blank{background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:40px 40px}
+/* 编辑画布缩放控件（只在编辑模式出现） */
+.edit-zoom{display:none;position:absolute;left:20px;bottom:20px;z-index:24;align-items:center;gap:3px;
+  background:rgba(18,40,78,.92);border:1px solid rgba(255,255,255,.16);border-radius:11px;padding:5px 6px;
+  box-shadow:0 12px 30px rgba(6,18,42,.45);backdrop-filter:blur(12px)}
+body.editing .edit-zoom{display:flex}
+.edit-zoom button{min-width:28px;height:26px;padding:0 7px;border-radius:7px;border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.08);color:#eaf4ff;font-size:12px;cursor:pointer;font-family:inherit;line-height:1;transition:.15s}
+.edit-zoom button:hover{background:rgba(124,196,255,.30)}
+.edit-zoom .ez-val{min-width:48px;font-size:11px;color:rgba(210,232,255,.9);font-variant-numeric:tabular-nums}
+.edit-zoom .ez-sep{width:1px;height:18px;background:rgba(255,255,255,.16);margin:0 2px}
+/* 多边形房间（SVG 路径 + 可拖拽顶点） */
+.ec-rooms{position:absolute;left:0;top:0;width:1000px;height:880px;overflow:visible;pointer-events:none}
+.ec-rooms polygon{pointer-events:all;cursor:move;stroke-width:2.5;stroke-linejoin:round;fill-opacity:.14}
+.ec-rooms polygon.sel{stroke:#ffd166!important;stroke-width:3.5;filter:drop-shadow(0 0 6px rgba(255,209,102,.5))}
+.ec-vtx{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#ffd166;border:2px solid #fff;cursor:grab;box-shadow:0 2px 8px rgba(0,0,0,.4);z-index:8}
+.ec-vtx:active{cursor:grabbing;background:#fff;border-color:#ffd166}
+.ec-vtx.snap{background:#8affdf;border-color:#fff;box-shadow:0 0 0 4px rgba(138,255,223,.35)}
+.ec-vtx.sel{background:#fff;border-color:#ff9f1c;box-shadow:0 0 0 4px rgba(255,159,28,.38)}
+.ec-vtx .vtx-no{position:absolute;left:11px;top:-14px;font-size:10px;line-height:14px;color:#fff;background:rgba(12,30,60,.88);border-radius:4px;padding:0 4px;pointer-events:none;white-space:nowrap}
+body.add-vtx .edit-canvas,body.add-vtx .ec-rooms polygon{cursor:crosshair}
+.ec-room-name{position:absolute;transform:translate(-50%,-50%);font-size:12px;font-weight:650;color:#eaf5ff;background:rgba(16,38,72,.78);padding:2px 8px;border-radius:6px;pointer-events:none;white-space:nowrap;z-index:5}
+/* 墙体：由房间边界生成，可独立选中编辑（3D Home 模型） */
+.ec-wall-hit{stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
+.ec-wall-line{stroke-width:4;stroke-linecap:round;pointer-events:none;transition:stroke .15s}
+.ec-wall-line.glass{stroke:rgba(130,205,255,.95)}
+.ec-wall-line.solid{stroke:rgba(224,238,255,.95);stroke-width:6}
+.ec-wall-line.none{stroke:rgba(255,209,102,.35);stroke-width:2;stroke-dasharray:6 5}
+.ec-wall-line.sel{stroke:#ffd166;stroke-width:7;filter:drop-shadow(0 0 5px rgba(255,209,102,.6))}
+.ec-wall-dim{fill:#bfe6ff;font-size:12px;font-weight:650;text-anchor:middle;paint-order:stroke;stroke:rgba(10,26,54,.9);stroke-width:3px;pointer-events:none}
+.ec-dev{position:absolute;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:12px;background:#fff;border:1px solid rgba(15,23,42,.10);color:var(--dc,#ff6900);display:flex;align-items:center;justify-content:center;cursor:move;box-shadow:0 4px 12px rgba(6,20,44,.30);z-index:8}
+.ec-dev .icon{width:20px;height:20px}
+.ec-dev .pim{width:30px;height:30px;border-radius:8px;object-fit:cover;display:block;pointer-events:none}
+.ec-dev.sel{outline:3px solid #ffd166;outline-offset:2px;z-index:10}
+.ec-dev .dl{position:absolute;top:38px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:10px;color:#eaf5ff;background:rgba(16,38,72,.8);padding:2px 6px;border-radius:5px;pointer-events:none;max-width:130px;overflow:hidden;text-overflow:ellipsis}
+/* 徽章在 3D 里固定排在户型上方，所以编辑画布里也统一放在画布顶部一排，不再各自定位 */
+.ec-badge-row{position:absolute;right:10px;top:8px;left:auto;max-width:calc(100% - 20px);display:flex;justify-content:flex-end;align-items:flex-start;flex-wrap:wrap;gap:6px;z-index:9;pointer-events:none}
+.ec-badge{position:relative;display:flex;align-items:center;gap:5px;white-space:nowrap;background:rgba(18,40,78,.92);border:2px solid #8ad4ff;border-radius:9px;padding:5px 9px;cursor:pointer;font-size:11px;color:#fff;box-shadow:0 4px 12px rgba(6,20,44,.4);pointer-events:auto}
+.ec-badge .icon{width:14px;height:14px;color:#8ad4ff}
+.ec-badge.sel{outline:3px solid #ffd166;outline-offset:2px}
+.ec-furn{position:absolute;border:2px solid rgba(255,255,255,.55);border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:move;box-shadow:0 4px 12px rgba(6,20,44,.35);opacity:.92;z-index:3;transform-origin:center center;transform:rotateZ(var(--rot,0deg))}
+.ec-furn span{font-size:10px;color:rgba(16,38,72,.9);font-weight:700;background:rgba(255,255,255,.72);padding:1px 5px;border-radius:5px;pointer-events:none;white-space:nowrap;transform:rotateZ(calc(-1 * var(--rot,0deg)))}
+.ec-furn.sel{outline:3px solid #ffd166;outline-offset:2px;opacity:1}
+.ec-furn-rot{position:absolute;left:50%;top:-26px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#8affdf;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:grab;z-index:12}
+.ec-furn-rot::after{content:'';position:absolute;left:5px;top:12px;width:2px;height:12px;background:#8affdf}
+.ec-furn-size{position:absolute;right:-8px;bottom:-8px;width:14px;height:14px;border-radius:50%;background:#ffd166;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:nwse-resize;z-index:12}
+.furn-rot,.furn-at{position:absolute;transform-style:preserve-3d}
+
+/* ---------- 灯具（参照 house-control-android）：立体灯体 + emissive 发光体 + 体积光柱 + 地面光斑 ---------- */
+.lamp3d{position:absolute;width:0;height:0;transform-style:preserve-3d;cursor:pointer;pointer-events:auto}
+
+/* ===== 浴霸：吸顶 30×60 铝面板，随房屋一起转动 =====
+   .hv-plan 在 XY 平面内按 --hrot 旋转后抬到天花板下方 --hz，
+   因为整块板活在 3D 世界里，拖动/翻转房子时它会跟着一起转，不像图钉那样正对镜头。 */
+.heater3d{position:absolute;width:0;height:0;transform-style:preserve-3d;cursor:pointer;pointer-events:auto}
+/* 板体是 宽×深×板厚 的盒子：侧面（.bl/.bf/.br）露出来才有厚度，顶面单独抬一层放细节 */
+.hv-slab .bt{background:linear-gradient(150deg,#ffffff,#eef3f9)}
+.hv-slab .bf{background:linear-gradient(180deg,#e9eff6,#c2cedd);filter:none}
+.hv-slab .bb{background:linear-gradient(180deg,#dbe4ee,#aebdcd);filter:none}
+.hv-slab .bl,.hv-slab .br{background:linear-gradient(180deg,#e4ebf4,#b5c3d3);filter:none}
+.hv-face{position:absolute;inset:0;transform:translateZ(calc(var(--hvt,8px) + .5px));
+  transform-style:preserve-3d;border-radius:4px}
+.heater3d .hv-plan{
+  position:absolute;left:0;top:0;width:var(--hw,60px);height:var(--hd,30px);
+  transform:translate(-50%,-50%) rotateZ(var(--hrot,0deg)) translateZ(var(--hz,191px));
+  transform-style:preserve-3d;
+}
+/* 铝合金板体：左上亮、右下暗的塑形渐变，四周一圈淡淡高光 */
+.hv-body{position:absolute;inset:0;border-radius:4px;
+  background:linear-gradient(148deg,#fbfcfe 0%,#eef1f5 38%,var(--hbody,#e8ebef) 72%,#cfd6de 100%);
+  box-shadow:0 7px 16px rgba(8,22,46,.34),inset 0 1px 0 rgba(255,255,255,.95),inset 0 0 0 1px rgba(255,255,255,.55);
+}
+/* 左侧照明面板（占长边约 56%）：关灯是磨砂白板，开灯整块发暖白光 */
+.hv-panel{position:absolute;left:3.5%;top:6%;width:55%;height:88%;border-radius:4px;
+  background:linear-gradient(160deg,#ffffff 0%,#f6f9fc 55%,#e4ebf3 100%);
+  box-shadow:inset 0 0 0 1px rgba(176,192,210,.9),inset 0 2px 5px rgba(40,66,96,.16),
+    inset 0 -2px 4px rgba(255,255,255,.95),0 1px 0 rgba(255,255,255,.85);
+  transition:background .35s,box-shadow .35s;
+}
+.heater3d.lit .hv-panel{
+  background:radial-gradient(120% 120% at 42% 32%,#ffffff 0%,#fffdf6 42%,var(--hcol,#fff2d8) 100%);
+  box-shadow:0 0 10px 3px var(--hcol,#fff2d8),0 0 24px 9px rgba(255,236,200,.45),inset 0 0 6px rgba(255,255,255,.9);
+  animation:hvBreathe 4.2s ease-in-out infinite;
+}
+@keyframes hvBreathe{0%,100%{filter:brightness(1)}50%{filter:brightness(1.07)}}
+/* 中部按键/指示灯带：6 颗小点 */
+.hv-keys{position:absolute;left:61%;top:11%;width:8%;height:78%;display:flex;flex-direction:column;justify-content:space-between;align-items:center}
+.hv-keys i{width:1.8px;height:1.8px;border-radius:50%;background:#aab3bf;box-shadow:0 0 0 .5px rgba(255,255,255,.75)}
+.heater3d.on .hv-keys i{background:var(--hcol,#ffd9a0);box-shadow:0 0 3px 1px rgba(255,190,120,.75)}
+.heater3d.on .hv-keys i:first-child{background:#7ee2a8;box-shadow:0 0 3px 1px rgba(126,226,168,.8)}
+/* 右侧出风格栅：沿长边排列的竖条 */
+.hv-grill{position:absolute;right:3.5%;top:6%;width:26%;height:88%;border-radius:2px;
+  background:repeating-linear-gradient(90deg,#2b3138 0 1.2px,#c7ced7 1.2px 3px);
+  box-shadow:inset 0 0 0 1px rgba(150,162,178,.8),inset 0 2px 5px rgba(10,22,40,.45);
+  transition:box-shadow .35s;
+}
+.heater3d.on .hv-grill{box-shadow:inset 0 0 0 1px rgba(255,206,150,.85),inset 0 2px 6px rgba(120,70,20,.45),0 0 8px 2px rgba(255,190,120,.35)}
+/* 地面光斑：开灯时在地板上投一片暖光，跟着板面朝向一起转 */
+.hv-pool{position:absolute;left:0;top:0;width:calc(var(--hw,60px) * 1.7);height:calc(var(--hd,30px) * 2.1);
+  transform:translate(-50%,-50%) rotateZ(var(--hrot,0deg)) translateZ(1.5px);
+  border-radius:50%;background:radial-gradient(closest-side,var(--hcol,#fff2d8),rgba(255,236,200,0) 72%);
+  opacity:0;filter:blur(7px);transition:opacity .45s;pointer-events:none}
+.heater3d.lit .hv-pool{opacity:.42}
+/* 送风：从灯板下沿垂下的风幕 + 五缕风流（.blow 才出现）
+   注意：这里必须是 billboard（抵消场景的 rotateX/rotateZ，正对镜头）。
+   早先这层是平铺在 z=0 地面上的三条淡影，透视后落到灯板正下方 160+px，
+   被灯板/地板压住，等于看不见——这就是「开了吹风没效果」的真正原因。 */
+.hv-air{position:absolute;left:calc(var(--hw,60px) * -.43);top:calc(var(--hd,30px) * -.45);
+  width:calc(var(--hw,60px) * .86);height:calc(var(--hd,30px) + 92px);transform-origin:50% 0;
+  transform:translateZ(calc(var(--hz,191px) - 6px)) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx)));
+  pointer-events:none;opacity:0;transition:opacity .3s}
+.heater3d.blow .hv-air{opacity:1}
+/* 半透明风道：上窄下宽的梯形，越往下越淡 */
+.hv-air::before{content:'';position:absolute;left:6%;right:6%;top:2%;bottom:0;
+  clip-path:polygon(26% 0,74% 0,100% 100%,0 100%);
+  background:linear-gradient(180deg,var(--hair,rgba(202,232,255,.92)),transparent 82%);
+  filter:blur(6px);opacity:0;animation:hvPuff 3.4s ease-in-out infinite}
+.hv-air i{position:absolute;top:3%;width:3.5px;height:52%;border-radius:3px;
+  background:linear-gradient(180deg,var(--hair,rgba(202,232,255,.92)),transparent);
+  filter:blur(1.4px);opacity:0;animation:hvStream 2.1s linear infinite}
+.hv-air i:nth-child(1){left:12%}
+.hv-air i:nth-child(2){left:29%;height:44%;animation-delay:.42s}
+.hv-air i:nth-child(3){left:47%;height:58%;animation-delay:.84s}
+.hv-air i:nth-child(4){left:66%;height:46%;animation-delay:1.26s}
+.hv-air i:nth-child(5){left:83%;height:38%;animation-delay:1.68s}
+@keyframes hvStream{
+  0%{transform:translateY(-6px) scaleY(.7);opacity:0}
+  18%{opacity:1}
+  70%{opacity:.58}
+  100%{transform:translateY(54px) scaleY(1.3);opacity:0}
+}
+@keyframes hvPuff{
+  0%{transform:scale(.9,.8);opacity:0}
+  22%{opacity:.56}
+  100%{transform:scale(1.14,1.06);opacity:0}
+}
+/* 悬停：整块板抬起一点并轻微放大（和图钉一致的反馈） */
+.heater3d .hv-plan{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.heater3d:hover .hv-plan{transform:translate(-50%,-50%) rotateZ(var(--hrot,0deg)) translateZ(calc(var(--hz,191px) + 13px)) scale(1.035)}
+/* 悬停/热区：:hover 在部分浏览器里会被 3D 压平只亮半截，.hot 由脚本按自算命中补上，两者同款 */
+.heater3d.hot .hv-plan{transform:translate(-50%,-50%) rotateZ(var(--hrot,0deg)) translateZ(calc(var(--hz,191px) + 13px)) scale(1.035)}
+.heater3d.hot .hv-body{box-shadow:0 11px 24px rgba(8,22,46,.44),inset 0 1px 0 rgba(255,255,255,.95),inset 0 0 0 1px rgba(255,255,255,.72)}
+/* ===== 中央空调（吸顶风管机）：白色窄长板 + 中间一条长条风口 =====
+   和浴霸共用 .heater3d 外壳（同样随房屋转动、有状态点和悬停抬起），只换面板画法 */
+.heater3d.cac .hv-body{border-radius:6px;
+  background:linear-gradient(165deg,#ffffff 0%,#f7fafe 46%,var(--hbody,#f4f7fc) 100%)}
+.heater3d.cac .hv-panel{left:4%;top:8%;width:92%;height:84%;border-radius:4px;
+  background:linear-gradient(180deg,#fdfeff,#edf2f9);
+  box-shadow:inset 0 0 0 1px rgba(188,201,216,.9),inset 0 1px 2px rgba(255,255,255,.95);
+  transition:background .4s,box-shadow .4s}
+.heater3d.cac.on .hv-panel{
+  background:radial-gradient(120% 130% at 32% 38%,#ffffff 0%,#f0faff 48%,var(--hcol,#9fd8ff) 100%);
+  box-shadow:0 0 10px 3px rgba(160,216,255,.5),inset 0 0 0 1px rgba(160,210,245,.9),inset 0 0 7px rgba(255,255,255,.9);
+  animation:hvBreathe 5.4s ease-in-out infinite}
+/* 长条风口：横贯板面的细密百叶 */
+.heater3d.cac .hv-grill{left:5%;right:auto;top:50%;width:90%;height:30%;transform:translateY(-50%);border-radius:3px;
+  background:repeating-linear-gradient(90deg,#2b3138 0 1.5px,#cfd7e2 1.5px 4.2px);
+  box-shadow:inset 0 0 0 1px rgba(150,162,178,.85),inset 0 2px 5px rgba(10,22,40,.5)}
+.heater3d.cac.on .hv-grill{
+  box-shadow:inset 0 0 0 1px rgba(150,215,255,.85),inset 0 2px 6px rgba(20,70,110,.5),0 0 9px 2px rgba(150,215,255,.38)}
+.heater3d.cac .hv-keys{display:none}
+/* 冷气下沉（与浴霸暖气流同款，只是颜色偏冷） */
+/* 中央空调和浴霸共用 .hv-air 风幕（见上方），这里不再单独画一套 */
+body.flat .hv-air{display:none}
+/* 右下角开/关状态点：灭灰、开绿（与图钉同款） */
+.hv-dot{position:absolute;right:-5px;bottom:-5px;width:10px;height:10px;border-radius:50%;
+  background:#cbd5e1;border:2px solid #fff;box-shadow:0 1px 3px rgba(8,22,44,.28);transition:.22s}
+.heater3d.on .hv-dot{background:#22c55e;box-shadow:0 0 7px 2px rgba(34,197,94,.55)}
+body.flat .heater3d .hv-air{display:none}
+/* ===== 吸油烟机（设备）：吊装式，机身随房屋转动 =====
+   外壳是 0×0 的定位点，.hd-plan 在 XY 平面里按 --hrot 旋转、抬到离地 --hz 的高度；
+   机身/烟管全部用 bx 盒子叠出来，所以透视、遮挡和浴霸/家具完全一致。 */
+.hood3d{position:absolute;width:0;height:0;transform-style:preserve-3d;cursor:pointer;pointer-events:auto}
+.hood3d .hd-plan{
+  position:absolute;left:0;top:0;width:var(--hw,72px);height:var(--hd,44px);
+  transform:translate(-50%,-50%) rotateZ(var(--hrot,0deg)) translateZ(var(--hz,150px));
+  transform-style:preserve-3d;transition:transform .22s cubic-bezier(.2,.8,.2,1);
+}
+.hood3d:hover .hd-plan,.hood3d.hot .hd-plan{
+  transform:translate(-50%,-50%) rotateZ(var(--hrot,0deg)) translateZ(calc(var(--hz,150px) + 8px)) scale(1.03);
+}
+/* 开灯时两只小灯发暖光 */
+.hood3d.on .hd-lamp{filter:brightness(1.85) drop-shadow(0 0 3px rgba(255,226,164,.9))}
+/* 右下角开关状态点（与图钉/浴霸同款） */
+.hd-dot{position:absolute;right:-5px;bottom:-5px;width:9px;height:9px;border-radius:50%;
+  background:#cbd5e1;border:2px solid #fff;box-shadow:0 1px 3px rgba(8,22,44,.28);
+  transform:translateZ(calc(var(--hh,45px) * .22));transition:.22s;pointer-events:none}
+.hood3d.on .hd-dot{background:#22c55e;box-shadow:0 0 7px 2px rgba(34,197,94,.55)}
+/* 金属灯体：bx 盒子已用 --c1/--c2 着深色，这里补一点质感 */
+.lamp3d .lampBody i{border:1px solid rgba(120,140,170,.18)}
+
+/* 吸顶灯灯体外壳：尺寸 W×D 与圆形/方形由内联变量决定，颜色可自定义（--bodyc） */
+.lg-plate{position:absolute;left:calc(var(--lsw,52px) / -2);top:calc(var(--lsd,52px) / -2);width:var(--lsw,52px);height:var(--lsd,52px);
+  border-radius:var(--lbr,50%);transform:translateZ(var(--z));pointer-events:auto;
+  background:radial-gradient(circle at 38% 28%,rgba(255,255,255,.26),rgba(255,255,255,0) 62%),var(--bodyc,#33405a);
+  border:2px solid rgba(255,255,255,.18);
+  box-shadow:inset 0 0 0 2px rgba(0,0,0,.16),0 6px 16px rgba(6,18,38,.4);
+  transition:background .35s,border-color .35s,box-shadow .35s}
+.lamp3d.on .lg-plate{border-color:rgba(255,255,255,.5);
+  box-shadow:inset 0 0 0 2px rgba(0,0,0,.14),0 0 10px 2px var(--lcol),0 6px 16px rgba(6,18,38,.32)}
+
+/* 吸顶灯内嵌发光面板（水平）：关灯冷灰，开灯白→灯光色 */
+.lg-disc-glow{position:absolute;left:calc(var(--gsw,40px) / -2);top:calc(var(--gsd,40px) / -2);width:var(--gsw,40px);height:var(--gsd,40px);border-radius:var(--glbr,50%);
+  transform:translateZ(var(--z));pointer-events:auto;
+  background:radial-gradient(circle at 45% 38%,rgba(228,238,255,.6),rgba(150,170,200,.5));
+  border:1px solid rgba(220,235,255,.3);opacity:.85;filter:saturate(.4);
+  transition:background .5s,box-shadow .5s,opacity .5s,filter .5s,transform .22s cubic-bezier(.2,.8,.2,1)}
+.lamp3d.on .lg-disc-glow{opacity:1;filter:none;border-color:rgba(255,255,255,.8);
+  background:radial-gradient(circle at 45% 38%,#ffffff,var(--lcol) 58%,var(--lcol));
+  box-shadow:0 0 12px 4px var(--lcol),0 0 26px 9px var(--lcol)}
+
+/* 吸顶灯极简款（④）：没有灯体外壳，只有一块发光面，形状全靠 --glbr 控制
+   关灯 = 一片珍珠白面板；开灯 = 中心最亮、向外过渡到灯光色，靠自身光晕立形 */
+.lamp3d.lg-bare .lg-disc-glow{
+  border:0;opacity:1;filter:none;
+  background:radial-gradient(circle at 46% 34%,#ffffff 0%,#f3f7fd 48%,#dbe4f1 100%);
+  box-shadow:inset 0 1px 2px rgba(255,255,255,.95),0 2px 9px rgba(12,34,68,.15);
+}
+.lamp3d.lg-bare.on .lg-disc-glow{
+  background:radial-gradient(circle at 46% 34%,#ffffff 0%,#fffdf7 36%,var(--lcol) 76%,var(--lcol) 100%);
+  box-shadow:0 0 20px 6px var(--lcol),0 0 52px 19px var(--lcol);
+  opacity:.97;
+}
+
+/* 吸顶灯悬停：抬起 + 轻微放大 + 提亮，右下角补开/关状态点 */
+.lamp3d:hover .lg-disc-glow,.lamp3d.hot .lg-disc-glow{transform:translateZ(calc(var(--z,194px) + 12px)) scale(1.035)}
+.lamp3d.lg-bare:hover .lg-disc-glow,.lamp3d.lg-bare.hot .lg-disc-glow{filter:brightness(1.07)}
+/* 其它灯型（吊灯球/筒灯/灯带/台灯罩）悬停时也提亮一点，反馈统一 */
+.lamp3d:hover .lg-globe,.lamp3d.hot .lg-globe,.lamp3d:hover .lg-spots,.lamp3d.hot .lg-spots,.lamp3d:hover .lg-shade,.lamp3d.hot .lg-shade,.lamp3d:hover .lg-strip-glow,.lamp3d.hot .lg-strip-glow{filter:brightness(1.12)}
+.lg-dot{position:absolute;right:-4px;bottom:-4px;width:10px;height:10px;border-radius:50%;
+  background:#cbd5e1;border:2px solid #fff;box-shadow:0 1px 3px rgba(8,22,44,.28);transition:.22s}
+.lamp3d.on .lg-dot{background:#22c55e;box-shadow:0 0 7px 2px rgba(34,197,94,.55)}
+
+/* 吊灯发光球（立体内高光） */
+.lg-globe{position:absolute;left:-17px;top:-17px;width:34px;height:34px;border-radius:50%;
+  transform:translateZ(var(--z));pointer-events:auto;
+  background:radial-gradient(circle at 36% 30%,rgba(255,255,255,.8),rgba(150,170,200,.6) 45%,rgba(70,85,110,.75));
+  border:1px solid rgba(220,235,255,.35);opacity:.72;filter:saturate(.5);
+  transition:.5s}
+.lamp3d.on .lg-globe{opacity:1;filter:none;border-color:var(--lcol);
+  background:radial-gradient(circle at 36% 30%,#ffffff,var(--lcol) 48%,var(--lcol));
+  box-shadow:0 0 14px 5px var(--lcol),0 0 30px 11px var(--lcol)}
+
+/* 落地灯/台灯锥形灯罩：上窄下宽的梯形，底部发光 */
+.lg-shade{position:absolute;left:-24px;top:-24px;width:48px;height:48px;
+  transform:translateZ(var(--z));pointer-events:auto;
+  clip-path:polygon(30% 0,70% 0,100% 100%,0 100%);
+  background:linear-gradient(180deg,#3a424f,#1c222c);
+  border-bottom:3px solid rgba(150,170,200,.5);transition:.5s}
+.lg-shade.sm{left:-18px;top:-18px;width:36px;height:36px}
+.lamp3d.on .lg-shade{border-bottom-color:var(--lcol);
+  background:linear-gradient(180deg,#3a424f,#2a2f39 60%,var(--lcol));
+  filter:drop-shadow(0 0 10px var(--lcol))}
+
+/* 射灯组三个灯头：小锥形 + 发光口 */
+.lg-spots{position:absolute;left:0;top:0;transform:translateZ(var(--z));pointer-events:none}
+.lg-spots i{position:absolute;top:-10px;width:20px;height:20px;
+  clip-path:polygon(32% 0,68% 0,100% 100%,0 100%);
+  background:linear-gradient(180deg,#39414e,#1b212b);
+  border-bottom:2px solid rgba(150,170,200,.5);transition:.5s}
+.lg-spots i::after{content:"";position:absolute;left:2px;right:2px;bottom:0;height:6px;border-radius:50%;
+  background:rgba(150,170,200,.5);opacity:.7;transition:.5s}
+.lg-spots i:nth-child(1){left:-40px}.lg-spots i:nth-child(2){left:-10px}.lg-spots i:nth-child(3){left:20px}
+.lamp3d.on .lg-spots i{border-bottom-color:var(--lcol)}
+.lamp3d.on .lg-spots i::after{background:var(--lcol);opacity:1;box-shadow:0 0 10px 3px var(--lcol)}
+
+/* 灯带发光面：水平长条 */
+.lg-strip-glow{position:absolute;left:-56px;top:-4px;width:112px;height:8px;border-radius:4px;
+  transform:translateZ(var(--z));pointer-events:auto;
+  background:rgba(150,170,200,.45);opacity:.7;transition:.5s}
+.lamp3d.on .lg-strip-glow{opacity:1;background:var(--lcol);box-shadow:0 0 11px 4px var(--lcol),0 0 22px 8px var(--lcol)}
+
+/* 体积光柱：两片交叉的竖直梯形，从灯头向地面扩散（house-control 的真实光束） */
+.lg-beam{position:absolute;left:calc(var(--lsz,52px) * -1.05);top:0;width:calc(var(--lsz,52px) * 2.1);height:var(--L);
+  transform-origin:center top;transform:rotateX(90deg);
+  clip-path:polygon(0 0,100% 0,72% 100%,28% 100%);
+  background:linear-gradient(to top,var(--lcol) 0%,transparent 88%);
+  opacity:0;pointer-events:none;filter:blur(2px);transition:opacity .55s}
+.lg-beam.b2{transform:rotateZ(90deg) rotateX(90deg);width:calc(var(--lsz,52px) * 1.8);left:calc(var(--lsz,52px) * -.9)}
+.lamp3d.on .lg-beam{opacity:.18;animation:lgBeamPulse 5s ease-in-out infinite}
+@keyframes lgBeamPulse{0%,100%{opacity:.15}50%{opacity:.21}}
+
+/* 地面光斑 */
+.lg-pool{position:absolute;left:calc(var(--lsz,52px) * -1.75);top:calc(var(--lsz,52px) * -1.75);width:calc(var(--lsz,52px) * 3.5);height:calc(var(--lsz,52px) * 3.5);
+  transform:translateZ(1px);border-radius:50%;opacity:0;pointer-events:none;filter:blur(6px);
+  background:radial-gradient(circle,var(--lcol) 0%,transparent 68%);transition:opacity .55s}
+.lamp3d.on .lg-pool{opacity:.2}
+.lamp3d:not(.on) .lg-beam,.lamp3d:not(.on) .lg-pool{opacity:0}
+
+/* ---------- 空调：挂墙室内机（真 3D 盒子）+ 运行气流 ----------
+   机身是个 宽×深×高 的六面盒子：顶面提亮、左右端盖收暗、两个长面近白，
+   长边贴最近的墙、出风口朝房内，跟房子一起转（不再正对镜头）。
+   底部深色出风口 + 会张开的导风板 + 下方风幕，凑出“挂机”的体积与运行态。 */
+.ac3d{position:absolute;width:0;height:0;transform-style:preserve-3d;pointer-events:none}
+.ac-unit{position:absolute;left:0;top:0;width:var(--acw,90px);height:var(--acd,22px);
+  transform:translate(-50%,-50%) rotateZ(var(--acrot,0deg)) translateZ(var(--acz,164px));
+  transform-style:preserve-3d;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.ac3d.hot .ac-unit{transform:translate(-50%,-50%) rotateZ(var(--acrot,0deg)) translateZ(calc(var(--acz,164px) + 7px))}
+.ac-shell .bt{background:linear-gradient(158deg,#ffffff 0%,#f8fbff 44%,#e9f1f9 100%);
+  border-radius:5px 5px 0 0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.9)}
+.ac-shell .bf{background:linear-gradient(180deg,#ffffff 0%,#fdfeff 46%,#f2f7fb 78%,#dee8f2 100%);filter:none}
+.ac-shell .bb{background:linear-gradient(180deg,#eef4fa 0%,#dfe8f2 58%,#cbd7e4 100%);filter:none}
+.ac-shell .bl{background:linear-gradient(180deg,#f2f7fc,#c4d1e0);filter:none;border-radius:5px 0 0 5px}
+.ac-shell .br{background:linear-gradient(180deg,#eaf1f9,#b9c7d8);filter:none;border-radius:0 5px 5px 0}
+/* 前脸细节：竖在这块长面上的一个竖直平面（贴住 +Y 面） */
+.ac-front{position:absolute;left:0;top:100%;width:100%;height:var(--ach,30px);
+  background:linear-gradient(180deg,#ffffff 0%,#fdfeff 58%,#f4f8fc 70%,#e7eef6 100%);
+  transform-origin:top center;transform:rotateX(90deg) translateZ(-1px);
+  transform-style:preserve-3d;pointer-events:none}
+.ac-front i{position:absolute;display:block;pointer-events:none}
+/* 出风口：一排出风栅条，运行时泛冷光
+   注意：.ac-front 的局部 +Y 经 rotateX(90°) 映射到 +Z，所以面板的 top 才是机身下沿，
+   出风口要用 top 定位（早先写 bottom，风口跑到机身上沿去了）。 */
+.ac-vent{left:5.5%;right:5.5%;top:3.4px;height:6.4px;border-radius:1.6px;
+  background:repeating-linear-gradient(90deg,#262e37 0 3px,#4b5764 3px 4.4px);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.7),inset 0 -1px 0 rgba(255,255,255,.35),0 1px 0 rgba(255,255,255,.85);
+  transition:box-shadow .35s}
+.ac3d.blow .ac-vent{box-shadow:inset 0 1px 2px rgba(0,0,0,.45),0 0 10px 2px rgba(150,215,255,.65),0 1px 0 rgba(255,255,255,.95)}
+/* 关闭时的导风板：风口下沿一条窄亮边 */
+.ac-flap{left:6%;right:6%;top:1.4px;height:2px;border-radius:1px;
+  background:linear-gradient(180deg,#fdfeff,#cfdae7);
+  box-shadow:0 1px 1.5px rgba(8,22,44,.28);transition:opacity .3s,transform .3s}
+.ac3d.blow .ac-flap{opacity:0;transform:translateY(2px)}
+.ac-led{right:8%;top:14px;width:3.4px;height:3.4px;border-radius:50%;background:#7b8797;transition:.25s}
+.ac3d.on .ac-led{background:#67e8c3;box-shadow:0 0 7px #67e8c3}
+/* 前脸分缝：一条几乎看不见的横线，让白色面板不是一块死白 */
+.ac-front::before{content:"";position:absolute;left:5%;right:5%;top:15px;height:1px;
+  background:linear-gradient(90deg,rgba(180,196,215,0),rgba(180,196,215,.55) 18%,rgba(180,196,215,.55) 82%,rgba(180,196,215,0))}
+/* 送风：一个半透明风道 + 六缕风流（.blow 才亮），billboard 保证在任意角度都看得见 */
+.ac-air{position:absolute;left:calc(var(--acw,90px) / -2);top:calc(var(--acd,21px) / 2 - 3px);
+  width:var(--acw,90px);height:132px;
+  transform:translateZ(calc(var(--acz,167px) - 4px)) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx)));
+  pointer-events:none;opacity:0;transition:opacity .35s}
+.ac3d.blow .ac-air{opacity:1}
+.ac-air::before{content:"";position:absolute;inset:0;
+  clip-path:polygon(33% 0,67% 0,100% 100%,0 100%);
+  background:linear-gradient(180deg,rgba(176,224,255,.30),rgba(176,224,255,.12) 52%,rgba(176,224,255,0));
+  filter:blur(1.2px)}
+.ac-air i{position:absolute;top:1px;width:2px;height:86px;border-radius:2px;
+  background:linear-gradient(to bottom,rgba(206,240,255,.95),rgba(206,240,255,.35) 62%,rgba(206,240,255,0));
+  filter:blur(.6px);opacity:0;animation:airFlow 2.3s linear infinite}
+.ac-air i:nth-child(1){left:33%;animation-delay:0s}
+.ac-air i:nth-child(2){left:41%;animation-delay:.32s}
+.ac-air i:nth-child(3){left:49%;animation-delay:.64s}
+.ac-air i:nth-child(4){left:57%;animation-delay:.96s}
+.ac-air i:nth-child(5){left:65%;animation-delay:1.28s}
+.ac-air i:nth-child(6){left:25%;animation-delay:1.6s}
+@keyframes airFlow{0%{transform:translateY(-6px) scaleY(.55);opacity:0}22%{opacity:.9}100%{transform:translateY(40px) scaleY(1.08);opacity:0}}
+body.flat .ac-air{display:none}
+
+/* 房门：门扇绕铰链旋转 + 开合弧线 */
+.door-leaf{position:absolute;left:0;top:0;transform-style:preserve-3d}
+.door-arc-svg{position:absolute;pointer-events:none;overflow:visible;opacity:.75}
+.door-arc-svg path{fill:none;stroke:rgba(255,220,150,.7);stroke-width:1.5;stroke-dasharray:5 4}
+.door-arc-svg line{stroke:rgba(255,220,150,.45);stroke-width:1;stroke-dasharray:4 4}
+.ec-window.ec-door{background:rgba(178,140,98,.55);border-color:rgba(230,200,150,.95)}
+.ec-window.ec-aludoor{background:rgba(212,222,236,.72);border-color:rgba(226,236,248,.98)}
+.ec-window.ec-opening{background:rgba(120,200,255,.18);border-style:dashed;border-color:rgba(160,225,255,.95)}
+.ec-wall{position:absolute;border:2px solid rgba(190,225,255,.85);background:rgba(160,210,255,.35);border-radius:3px;display:flex;align-items:center;justify-content:center;cursor:move;z-index:4;transform-origin:0 0;transform:rotateZ(var(--rot,0deg))}
+.ec-wall.sel{outline:3px solid #ffd166;outline-offset:2px;background:rgba(160,210,255,.55)}
+.ec-window{position:absolute;border:2px solid rgba(140,220,255,.95);background:rgba(140,210,255,.42);border-radius:3px;display:flex;align-items:center;justify-content:center;cursor:move;z-index:5;transform-origin:0 0;transform:rotateZ(var(--rot,0deg))}
+.ec-window.sel{outline:3px solid #ffd166;outline-offset:2px;background:rgba(140,210,255,.6)}
+.ec-wall span,.ec-window span{font-size:10px;color:#eaf6ff;background:rgba(16,38,72,.82);padding:1px 5px;border-radius:4px;pointer-events:none;white-space:nowrap;transform:rotateZ(calc(-1 * var(--rot,0deg)))}
+
+/* 编辑工具条 */
+.editbar{position:absolute;left:50%;top:14px;transform:translateX(-50%) translateY(-140%);width:max-content;justify-content:center;display:flex;align-items:center;gap:5px;background:rgba(18,40,78,.92);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(16px);padding:7px 9px;border-radius:14px;z-index:60;box-shadow:0 12px 34px rgba(8,22,48,.4);transition:transform .35s cubic-bezier(.2,.8,.2,1);flex-wrap:wrap;max-width:94vw}
+body.editing .editbar{transform:translateX(-50%) translateY(0)}
+.editbar .eb-label{font-size:11px;font-weight:700;color:#8ad4ff;padding:0 6px 0 2px;white-space:nowrap}
+.editbar button{border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.08);color:#eaf4ff;border-radius:9px;padding:7px 10px;font-size:11px;cursor:pointer;display:flex;align-items:center;gap:5px;white-space:nowrap;transition:.18s}
+.editbar button:hover{background:rgba(124,196,255,.28)}
+.editbar button.active{background:rgba(124,196,255,.32);border-color:rgba(138,255,223,.55);color:#dffff5}
+.editbar button .icon{width:14px;height:14px}
+.editbar .eb-sep{width:1px;height:20px;background:rgba(255,255,255,.16);margin:0 2px}
+.editbar .eb-done{background:rgba(79,214,172,.28);border-color:rgba(138,255,223,.45);color:#dffff5;font-weight:700}
+.editbar .eb-del{background:rgba(255,120,120,.18);border-color:rgba(255,150,150,.35);color:#ffc9c9}
+.editbar .eb-del:hover{background:rgba(255,120,120,.32)}
+
+/* 属性面板 */
+.prop-panel{position:absolute;right:0;top:0;bottom:0;width:320px;max-width:90vw;background:rgba(20,44,82,.92);border-left:1px solid rgba(255,255,255,.14);backdrop-filter:blur(20px);z-index:55;transform:translateX(105%);transition:transform .35s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;box-shadow:-12px 0 40px rgba(8,22,48,.3)}
+.prop-panel.open{transform:translateX(0)}
+.prop-head{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid rgba(255,255,255,.10)}
+.prop-head h3{font-size:14px;font-weight:700}
+.prop-body{padding:16px 18px;overflow:auto;flex:1}
+.pf{margin-bottom:13px}
+.pf label{display:block;font-size:11px;color:rgba(220,235,255,.62);margin-bottom:5px}
+.pf input,.pf select{width:100%;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:#eaf4ff;padding:8px 10px;font-size:12px;outline:none;font-family:inherit}
+.pf input:focus,.pf select:focus{border-color:#7cc4ff}
+select option{color:#142238;background:#ffffff}
+select option:checked{background:#d9eaff;color:#0b1b33}
+select optgroup{color:#142238;background:#ffffff;font-style:normal}
+.pf input[type=color]{height:34px;padding:2px;cursor:pointer}
+.pf .row{display:flex;gap:8px}.pf .row>*{flex:1;min-width:0}
+.pf-actions{display:flex;gap:8px;margin-top:16px}
+.pf-actions button{flex:1;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);color:#eaf4ff;border-radius:9px;padding:9px;font-size:12px;cursor:pointer;transition:.18s}
+.pf-actions button:hover{background:rgba(124,196,255,.26)}
+.pf-actions .addv{border-color:rgba(138,255,223,.45);color:#8affdf}
+.pf-actions .addv:hover{background:rgba(103,232,195,.18)}
+.pf-actions .danger{border-color:rgba(255,139,139,.4);color:#ffb3b3}
+.pf-actions .danger:hover{background:rgba(255,139,139,.2)}
+.ent-note{font-size:10px;color:rgba(220,235,255,.45);margin-top:4px;line-height:1.5}
+
+/* 实体选择器：按钮 + 点击后弹出的搜索浮层（原生下拉没法内嵌输入框） */
+.entpick{position:relative}
+.ent-field{width:100%;display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);
+  border-radius:8px;color:rgba(210,228,250,.55);padding:8px 10px;font-size:12px;text-align:left;cursor:pointer;font-family:inherit;transition:.16s}
+.ent-field:hover{border-color:rgba(124,196,255,.6);background:rgba(124,196,255,.12)}
+.ent-field.bound{color:#eaf4ff}
+.ent-field .ent-fname{flex:0 1 auto;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ent-field .ent-fid{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:rgba(170,210,245,.55)}
+.ent-field .ent-caret{flex:0 0 auto;width:12px;height:12px;color:rgba(180,215,255,.75)}
+.ent-native{display:none!important}
+
+.ent-pop{position:fixed;z-index:92;display:flex;flex-direction:column;background:#122a52;
+  border:1px solid rgba(124,196,255,.40);border-radius:10px;box-shadow:0 18px 44px rgba(4,12,30,.6),0 0 0 1px rgba(124,196,255,.12);overflow:hidden}
+.ent-pop[hidden]{display:none}
+.ent-ps{padding:8px 8px 6px}
+.ent-ps input{width:100%;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.20);border-radius:7px;
+  color:#eaf4ff;padding:7px 9px;font-size:12px;outline:none;font-family:inherit}
+.ent-ps input:focus{border-color:#7cc4ff;background:rgba(124,196,255,.12)}
+.ent-list{max-height:246px;overflow:auto;padding:2px 6px 7px;overscroll-behavior:contain}
+.ent-opt{display:grid;grid-template-columns:12px minmax(0,1fr) minmax(0,1.05fr);align-items:center;gap:7px;
+  width:100%;background:none;border:0;color:#e6f1ff;text-align:left;padding:7px 8px;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit}
+.ent-opt:hover,.ent-opt.hi{background:rgba(124,196,255,.18)}
+.ent-opt.cur{background:rgba(103,232,195,.16);color:#d6fff6;box-shadow:inset 3px 0 0 rgba(138,255,223,.85)}
+.ent-opt .chk{font-size:11px;color:#8affdf;text-align:center}
+.ent-opt .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ent-opt .eid{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:rgba(170,205,240,.55)}
+.ent-empty{padding:14px 10px;text-align:center;font-size:11px;color:rgba(200,222,248,.5)}
+
+@media(max-width:820px){
+  /* 窄屏：徽章卡片收小一号，默认行照旧居中排在顶部 */
+  .badge-layer{padding:16px 12px 0;gap:6px;row-gap:6px}
+  .badge-card{padding:5px 9px}
+}
+@media(max-width:720px){
+  .hud{padding:16px}.house-title{font-size:21px}.forecast{gap:10px}.forecast>div{min-width:38px}
+  .hud-line{gap:10px;font-size:10px}.conn{display:none}
+  .dock{bottom:16px}.dock button{min-width:52px;padding:6px}.corner{bottom:20px}
+  .editbar{top:8px;left:8px;right:8px;transform:translateY(-160%);max-width:none;justify-content:center}
+  body.editing .editbar{transform:translateY(0)}
+  .prop-panel{width:100%}
+}

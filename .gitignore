@@ -1,0 +1,17 @@
+# 打包产物
+dist/
+*.zip
+*.tar.gz
+
+# 本地个人配置 / 导出备份
+_cfg-export.json
+*.local.json
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+__pycache__/
+*.pyc
+.vscode/
+.idea/
