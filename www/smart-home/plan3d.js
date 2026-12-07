@@ -1952,15 +1952,46 @@ function updateHud(){
 
 /* ---------- 视角 ---------- */
 let rx=62, rz=-42, zoom=1, baseScale=1;
-function applyView(){
-  const root=document.documentElement.style;
-  root.setProperty('--rx',rx.toFixed(1)+'deg'); root.setProperty('--rz',rz.toFixed(1)+'deg'); root.setProperty('--zoom',zoom.toFixed(3));
-  const plan=$('plan');
-  if(plan) plan.style.transform=document.body.classList.contains('flat')
-    ? `rotateX(0deg) rotateZ(0deg) scale(${zoom.toFixed(3)})`
-    : `rotateX(${rx.toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg) scale(${zoom.toFixed(3)})`;
+/* 视角更新分两档，拖动是否跟手全靠这个区分：
+   quick=true —— 拖动/捏合中每帧走这里，只写三个角度变量，一次 DOM 尺寸都不读。
+     以前这里还顺手算了 stageTop()（内含 hud.getBoundingClientRect）和 applyEditScale()
+     （内含 clientHeight + getComputedStyle），而它们都发生在样式刚被写脏之后，
+     浏览器只能立刻同步重排整篇文档；触摸屏 pointermove 又能到 120Hz，于是每帧重排两三次，
+     手感就发涩。舞台尺寸在拖动过程中根本不会变，没必要重算。
+   quick=false —— 布局真的变了才走（初始化、窗口尺寸变化、进出编辑态、手势结束收尾）。
+   另外角度变量挂在 #plan 上而不是 documentElement：--rx/--rz 被 marker 图钉、浴霸、
+   中央空调、房间标签等几十个元素引用，挂在根节点等于每帧让整棵树（含顶栏、底部导航、
+   徽章层）的样式全部失效重算；收窄到 plan 子树后只重算真正用到的那些元素。 */
+function applyView(quick){
+  const plan=$('plan'); if(!plan) return;
+  const ps=plan.style;
+  ps.setProperty('--rx',rx.toFixed(1)+'deg');
+  ps.setProperty('--rz',rz.toFixed(1)+'deg');
+  ps.setProperty('--zoom',zoom.toFixed(3));
+  // .plan 的 CSS 规则本身就是 rotateX(var(--rx)) rotateZ(var(--rz)) scale(var(--zoom))，
+  // 变量一更新它就生效，不用再写一份内联 transform
+  if(quick) return;
+  /* 反向补偿角度只在非拖动时写：--rx/--rz 被图钉、浴霸、中央空调、房间标签等
+     几十个元素引用，拖动中连它们一起改，每帧就是几十次 transform 重算。
+     拖动时这些元素跟着房子一起倾斜（像躺在转盘上），松手后 0.26s 平滑摆正。 */
+  ps.setProperty('--irx',rx.toFixed(1)+'deg');
+  ps.setProperty('--irz',rz.toFixed(1)+'deg');
   const pc=$('planCenter'); if(pc) pc.style.top=stageTop()+'px';
   applyEditScale();
+}
+/* 拖动期间关掉 .plan 的 transform 过渡，视角才能严格跟着手指走；
+   同时给 body 挂 orbiting，把覆盖层的毛玻璃换成实色（backdrop-filter 每帧重采样太贵） */
+function setPlanAnim(on){
+  const plan=$('plan'); if(!plan) return;
+  plan.classList.toggle('no-anim',!on);
+  document.body.classList.toggle('orbiting',!on);
+}
+/* 手势收尾：走一次全量（补上舞台测量与编辑缩放）。
+   注意这里故意不做 rAF 排队——写样式本身不会立即绘制，浏览器会在帧边界自行合并同一帧内的
+   多次写入；再用 rAF 推迟一次反而多出一帧延迟，手指会感觉"黏"。流畅的关键是
+   quick 档里不读 DOM，而不是把应用推迟。 */
+function applyViewNow(){
+  applyView(false);
 }
 /* 舞台布局：顶部让出徽章条/HUD，底部让出 dock，剩下的高度决定图形缩放；
    plan-center 的位置也按同样算法落点，保证图形上沿永远在顶部信息条下面 */
@@ -2087,12 +2118,14 @@ scene.addEventListener('pointerdown',e=>{
     const [a,b]=[...pinchPts.values()];
     pinchD0=Math.hypot(a.x-b.x,a.y-b.y); pinchZ0=zoom;
     dragging=false; dragPid=null; scene.classList.remove('dragging');
+    setPlanAnim(false);
     return;
   }
   if(pinchPts.size>2) return;
   if(document.body.classList.contains('editing')) return;
   if(e.target.closest('.marker,.badge-pin,button,.room-lamp,.lamp3d,.heater3d,.hood3d')) return;
   dragging=true;dragPid=e.pointerId;sx=e.clientX;sy=e.clientY;srx=rx;srz=rz;
+  setPlanAnim(false);                    // 关过渡：视角要严格跟手，不能追缓动
   scene.classList.add('dragging');$('hint').classList.add('hide');
   try{ scene.setPointerCapture(e.pointerId); }catch(_){}
 });
@@ -2102,21 +2135,43 @@ window.addEventListener('pointermove',e=>{
     if(!pinchD0) return;
     const [a,b]=[...pinchPts.values()];
     const d=Math.hypot(a.x-b.x,a.y-b.y);
-    if(d>0){ zoom=Math.max(baseScale*.5,Math.min(1.8,pinchZ0*(d/pinchD0))); applyView(); }
+    if(d>0){ zoom=Math.max(baseScale*.5,Math.min(1.8,pinchZ0*(d/pinchD0))); applyView(true); }
     return;
   }
   if(!dragging||e.pointerId!==dragPid) return;
   if(e.cancelable) e.preventDefault();
-  rz=srz-(e.clientX-sx)*.28; rx=Math.max(18,Math.min(74,srx-(e.clientY-sy)*.22)); applyView();
+  rz=srz-(e.clientX-sx)*.28; rx=Math.max(18,Math.min(74,srx-(e.clientY-sy)*.22)); applyView(true);
 });
 function endSceneGesture(e){
   if(e) pinchPts.delete(e.pointerId);
   if(pinchPts.size<2) pinchD0=0;
   if(dragging && (!e || e.pointerId===dragPid)){ dragging=false; dragPid=null; scene.classList.remove('dragging'); }
+  if(!dragging && pinchPts.size<2){      // 手势全部结束：恢复过渡，并把补偿角度一次性摆正
+    setPlanAnim(true);
+    applyViewNow();
+  }
 }
 window.addEventListener('pointerup',endSceneGesture);
 window.addEventListener('pointercancel',endSceneGesture);
-scene.addEventListener('wheel',e=>{ if(document.body.classList.contains('editing'))return; e.preventDefault(); zoom=Math.max(baseScale*.5,Math.min(1.8,zoom+(e.deltaY<0?baseScale*.07:-baseScale*.07))); applyView(); },{passive:false});
+/* 拖动中途切走（来电、切 App、锁屏）时可能收不到 pointerup，兜一下：
+   否则 .no-anim 会一直挂着，图钉也停在倾斜状态 */
+window.addEventListener('blur',()=>{
+  if(dragging||pinchPts.size){
+    dragging=false; dragPid=null; pinchPts.clear(); pinchD0=0;
+    scene.classList.remove('dragging');
+    setPlanAnim(true); applyViewNow();
+  }
+});
+let wheelT=0;
+scene.addEventListener('wheel',e=>{
+  if(document.body.classList.contains('editing'))return;
+  e.preventDefault();
+  zoom=Math.max(baseScale*.5,Math.min(1.8,zoom+(e.deltaY<0?baseScale*.07:-baseScale*.07)));
+  setPlanAnim(false);
+  clearTimeout(wheelT);
+  wheelT=setTimeout(()=>{ setPlanAnim(true); applyViewNow(); },200);   // 滚轮停下再摆正
+  applyView(true);
+},{passive:false});
 window.addEventListener('resize',()=>{calcBase();syncEditTop();applyEditScale();badgePutBack();});
 
 /* 徽章自由摆放：按住卡片拖到任意位置，松手把位置存成屏幕百分比（bx/by）；
@@ -2215,6 +2270,10 @@ window.addEventListener('pointermove',e=>{
   const {pin,lr,hw,hh}=bdrag;
   if(!bdrag.moved){
     bdrag.moved=true;
+    // 可放范围在整个拖动过程中不变，开拖时量一次就够。
+    // 原来每帧都调 badgeBand()，里面要读底部导航的 getBoundingClientRect + getComputedStyle，
+    // 等于每帧强制同步布局一次。
+    bdrag.band=badgeBand(bdrag.lr);
     // 开拖的一瞬间把「默认一行」里其它徽章就地钉住，避免它们重新居中跳一下
     $('badgeLayer').querySelectorAll('.badge-pin:not(.placed)').forEach(el=>{
       const r=el.getBoundingClientRect();
@@ -2224,7 +2283,7 @@ window.addEventListener('pointermove',e=>{
     });
   }
   pin.classList.add('dragging');
-  const band=badgeBand(bdrag.lr);
+  const band=bdrag.band;
   const x=Math.max(band.l+bdrag.hw,Math.min(band.r-bdrag.hw,bdrag.cx+dx));
   const y=Math.max(band.t+bdrag.hh,Math.min(band.b-bdrag.hh,bdrag.cy+dy));
   pin.style.left=((x-bdrag.lr.left)/bdrag.lr.width*100).toFixed(2)+'%';
@@ -2263,6 +2322,7 @@ window.addEventListener('pointercancel',endBadgeDrag);
 
 /* 3D 视图中直接拖动吸顶灯改位置：小位移仍视为点击开关，超过 4px 才进入拖动（鼠标/手指通用） */
 let lampDragId=null,lampDsx=0,lampDsy=0,lampStart={x:0,y:0},lampMoved=false,suppressLampClick=0,lampPid=null;
+let lampEl=null;                    // 按下时抓住元素引用：拖动中不再每帧 querySelector
 $('plan').addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse' && e.button!==0) return;
   if(document.body.classList.contains('editing'))return;
@@ -2275,6 +2335,7 @@ $('plan').addEventListener('pointerdown',e=>{
   const d=CFG.devices.find(x=>x.id===ll.dataset.dev);
   if(!d){ e.stopPropagation(); return; }   // 房间灯（data-light）不可拖：但别让地面把这下手势当成转场景
   lampDragId=d.id; lampDsx=e.clientX; lampDsy=e.clientY; lampStart={x:d.x,y:d.y}; lampMoved=false; lampPid=e.pointerId;
+  lampEl=ll;
   e.stopPropagation();
 });
 window.addEventListener('pointermove',e=>{
@@ -2290,13 +2351,12 @@ window.addEventListener('pointermove',e=>{
   const ly=-A*Math.sin(ar)+B*Math.cos(ar);
   d.x=Math.round(Math.max(0,Math.min(1000,lampStart.x+lx)));
   d.y=Math.round(Math.max(0,Math.min(880,lampStart.y+ly)));
-  const el=$('plan').querySelector(`.lamp3d[data-dev="${lampDragId}"],.heater3d[data-dev="${lampDragId}"],.hood3d[data-dev="${lampDragId}"]`);
-  if(el){ el.style.left=d.x+'px'; el.style.top=d.y+'px'; }
+  if(lampEl){ lampEl.style.left=d.x+'px'; lampEl.style.top=d.y+'px'; }
 });
 function endLampDrag(){
   if(lampDragId){
     if(lampMoved){ suppressLampClick=Date.now()+300; saveConfig(true); }
-    lampDragId=null; lampPid=null;
+    lampDragId=null; lampPid=null; lampEl=null;
   }
 }
 window.addEventListener('pointerup',endLampDrag);
@@ -2503,6 +2563,31 @@ function setEditZoom(k){
   applyEditScale();   // 保持当前滚动位置：放大后从顶部看起，需要时自己滚
 }
 function zoomEditBy(f){ setEditZoom(editZoomK*f); }
+/* 房间多边形 + 墙线（同一个 svg 里的全部内容）。
+   单独抽出来是为了拖动房间时只重绘这层：设备、家具、门窗、顶点都是 div，
+   没必要跟着每帧重建——那才是拖动发涩的主因。 */
+function roomsSvgInner(){
+  const selRoom=selEdit?.type==='room'?CFG.rooms.find(r=>r.id===selEdit.id):null;
+  const polys=CFG.rooms.map(r=>{
+    const pts=r.pts.map(p=>`${(+p[0]).toFixed(1)},${(+p[1]).toFixed(1)}`).join(' ');
+    const sel=selEdit?.type==='room'&&selEdit.id===r.id?'sel':'';
+    return `<polygon data-kind="room" data-id="${r.id}" class="${sel}" points="${pts}" style="fill:${floorFill(r,'ef')};fill-opacity:.5;stroke:${r.color}"></polygon>`;
+  }).join('');
+  const wallLines=collectWallSegs().map(s=>{
+    const st=wallStyle(s.k,s)||{}, type=st.type||'glass';
+    const isSel=selEdit?.type==='wall'&&selEdit.id===s.sid;
+    const len=Math.round(Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1]));
+    const dim=CFG.showDims?`<text class="ec-wall-dim" x="${(s.a[0]+s.b[0])/2}" y="${(s.a[1]+s.b[1])/2-6}">${len}</text>`:'';
+    const hit=`<line data-kind="wall" data-id="${esc(s.sid)}" class="ec-wall-hit" x1="${s.a[0]}" y1="${s.a[1]}" x2="${s.b[0]}" y2="${s.b[1]}"/>`;
+    if(type==='none') return hit+`<line data-kind="wall" data-id="${esc(s.sid)}" class="ec-wall-line none ${isSel?'sel':''}" x1="${s.a[0]}" y1="${s.a[1]}" x2="${s.b[0]}" y2="${s.b[1]}"/>`+dim;
+    return hit+`<line data-kind="wall" data-id="${esc(s.sid)}" class="ec-wall-line ${type} ${isSel?'sel':''}" x1="${s.a[0]}" y1="${s.a[1]}" x2="${s.b[0]}" y2="${s.b[1]}"/>`+dim;
+  }).join('');
+  return `<defs>${floorDefs('ef')}</defs>${polys}${wallLines}`;
+}
+function roomNamesHtml(){
+  if(!CFG.showLabels) return '';
+  return CFG.rooms.map(r=>{ const c2=polyCenter(r.pts); return `<div class="ec-room-name" data-rid="${r.id}" style="left:${c2.x}px;top:${c2.y}px">${esc(r.name)}</div>`; }).join('');
+}
 function renderEditCanvas(){
   const c=$('editCanvas');
   const box=CFG.imageBox||{x:0,y:0,w:1000,h:880};
@@ -2515,23 +2600,7 @@ function renderEditCanvas(){
   }else{ c.classList.add('blank'); c.style.backgroundImage='none'; }
   // 房间：多边形，选中后显示可拖拽顶点
   const selRoom=selEdit?.type==='room'?CFG.rooms.find(r=>r.id===selEdit.id):null;
-  const polys=CFG.rooms.map(r=>{
-    const pts=r.pts.map(p=>`${(+p[0]).toFixed(1)},${(+p[1]).toFixed(1)}`).join(' ');
-    const sel=selEdit?.type==='room'&&selEdit.id===r.id?'sel':'';
-    return `<polygon data-kind="room" data-id="${r.id}" class="${sel}" points="${pts}" style="fill:${floorFill(r,'ef')};fill-opacity:.5;stroke:${r.color}"></polygon>`;
-  }).join('');
-  const names=CFG.showLabels?CFG.rooms.map(r=>{ const c2=polyCenter(r.pts); return `<div class="ec-room-name" style="left:${c2.x}px;top:${c2.y}px">${esc(r.name)}</div>`; }).join(''):'';
-  // 墙：房间边界自动生成、共享去重；每面墙可独立选中，右侧改类型
-  const wallLines=collectWallSegs().map(s=>{
-    const st=wallStyle(s.k,s)||{}, type=st.type||'glass';
-    const isSel=selEdit?.type==='wall'&&selEdit.id===s.sid;
-    const len=Math.round(Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1]));
-    const dim=CFG.showDims?`<text class="ec-wall-dim" x="${(s.a[0]+s.b[0])/2}" y="${(s.a[1]+s.b[1])/2-6}">${len}</text>`:'';
-    const hit=`<line data-kind="wall" data-id="${esc(s.sid)}" class="ec-wall-hit" x1="${s.a[0]}" y1="${s.a[1]}" x2="${s.b[0]}" y2="${s.b[1]}"/>`;
-    if(type==='none') return hit+`<line data-kind="wall" data-id="${esc(s.sid)}" class="ec-wall-line none ${isSel?'sel':''}" x1="${s.a[0]}" y1="${s.a[1]}" x2="${s.b[0]}" y2="${s.b[1]}"/>`+dim;
-    return hit+`<line data-kind="wall" data-id="${esc(s.sid)}" class="ec-wall-line ${type} ${isSel?'sel':''}" x1="${s.a[0]}" y1="${s.a[1]}" x2="${s.b[0]}" y2="${s.b[1]}"/>`+dim;
-  }).join('');
-  const rooms=`<svg class="ec-rooms" viewBox="0 0 1000 880"><defs>${floorDefs('ef')}</defs>${polys}${wallLines}</svg>`+names;
+  const rooms=`<svg class="ec-rooms" viewBox="0 0 1000 880">${roomsSvgInner()}</svg>`+roomNamesHtml();
   const editBar=(o,kind,cls)=>{
     const isSel=selEdit?.type===kind&&selEdit.id===o.id;
     const handles=isSel?`<div class="ec-furn-rot" data-fh="rot" data-id="${o.id}" title="拖动旋转方向"></div><div class="ec-furn-size" data-fh="size" data-id="${o.id}" title="拖动改变长度"></div>`:'';
@@ -2622,6 +2691,7 @@ function syncVtxProp(){
 $('editCanvas').addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse' && e.button!==0) return;
   canvasPid=e.pointerId;
+  cvRect=null; cvVtxEls=null; cvFurnEl=null;   // 每次开拖清掉上一轮的缓存引用
   if(addVtxMode){
     const p=canvasPoint(e), r=targetRoomFromEvent(e,p);
     if(!r){ toast('请点在房间内，或先选中一个房间'); return; }
@@ -2676,34 +2746,49 @@ $('editCanvas').addEventListener('pointerdown',e=>{
   dragScale=canvasScale();
   e.preventDefault();
   renderEditCanvas(); openProp(kind,id);
+  cvFurnEl=null; cvVtxEls=null;      // 上面重绘过 DOM，缓存引用作废，第一帧重新取
 });
+/* 画布拖动同样按帧合并：pointermove 只记最新坐标，真正的计算与写样式放到 rAF 里。
+   以前房间平移走的是 renderEditCanvas()，那是一次 innerHTML 全量重建
+   （房间多边形 + 墙线 + 全部设备图标 + 家具 + 门窗 + 顶点），触摸屏每帧一次必然掉帧。 */
+let cvX=0,cvY=0,cvShift=false,cvRaf=0,cvRect=null,cvVtxEls=null,cvFurnEl=null;
+function scheduleCanvasDrag(){
+  if(cvRaf) return;
+  cvRaf=requestAnimationFrame(()=>{ cvRaf=0; applyCanvasDrag(); });
+}
 window.addEventListener('pointermove',e=>{
   if(!dragMode)return;
   if(canvasPid!=null && e.pointerId!==canvasPid) return;
   if(e.cancelable) e.preventDefault();
-  const k=dragScale||1, dx=(e.clientX-dsx)/k, dy=(e.clientY-dsy)/k;
+  cvX=e.clientX; cvY=e.clientY; cvShift=e.shiftKey;
+  scheduleCanvasDrag();
+});
+function applyCanvasDrag(){
+  if(!dragMode) return;
+  const k=dragScale||1, dx=(cvX-dsx)/k, dy=(cvY-dsy)/k;
   if(dragMode==='furnHandle'){
     const f=(CFG.furn||[]).find(x=>x.id===dragFurnId)
          ||(CFG.windows||[]).find(x=>x.id===dragFurnId);
     if(!f)return;
     if(dragFh==='rot'){
-      const p=canvasPoint(e);
+      const r=cvRect||(cvRect=$('editCanvas').getBoundingClientRect());
+      const p={x:(cvX-r.left)/k, y:(cvY-r.top)/k};
       const ang=Math.atan2(p.y-dragCenter.y,p.x-dragCenter.x)*180/Math.PI;
       let rot=dragFurnStart.rot+(ang-dragFurnStart.ang);
-      if(e.shiftKey) rot=Math.round(rot/15)*15;
+      if(cvShift) rot=Math.round(rot/15)*15;
       f.rot=Math.round(((rot%360)+360)%360);
     }else{
       let nw=Math.max(20,dragFurnStart.w+dx), nd=Math.max(20,dragFurnStart.d+dy);
-      if(e.shiftKey){
+      if(cvShift){
         const sc=Math.max(nw/dragFurnStart.w,nd/dragFurnStart.d);
         nw=Math.max(20,Math.round(dragFurnStart.w*sc));
         nd=Math.max(20,Math.round(dragFurnStart.d*sc));
       }
       f.w=Math.round(nw); f.d=selEdit?.type==='window'?6:Math.round(nd);
     }
-    const el=$('editCanvas').querySelector(`[data-id="${dragFurnId}"].ec-furn,[data-id="${dragFurnId}"].ec-wall,[data-id="${dragFurnId}"].ec-window`);
-    if(el){
-      el.style.width=f.w+'px'; el.style.height=(f.d||6)+'px'; el.style.setProperty('--rot',(f.rot||0)+'deg');
+    if(!cvFurnEl) cvFurnEl=$('editCanvas').querySelector(`[data-id="${dragFurnId}"].ec-furn,[data-id="${dragFurnId}"].ec-wall,[data-id="${dragFurnId}"].ec-window`);
+    if(cvFurnEl){
+      cvFurnEl.style.width=f.w+'px'; cvFurnEl.style.height=(f.d||6)+'px'; cvFurnEl.style.setProperty('--rot',(f.rot||0)+'deg');
     }
     if($('p_rot')) $('p_rot').value=f.rot||0;
     if($('p_w')) $('p_w').value=f.w;
@@ -2722,27 +2807,35 @@ window.addEventListener('pointermove',e=>{
   if(!dragEl||!selEdit)return;
   const obj=getObj(selEdit.type,selEdit.id); if(!obj)return;
   if(dragMode==='move'){
-    if(dragPts){ // 房间：平移所有顶点
+    if(dragPts){ // 房间：平移所有顶点，只重绘房间那一层（多边形 + 墙线）
       obj.pts=dragPts.map(p=>[Math.max(0,Math.min(1000,p[0]+dx)),Math.max(0,Math.min(880,p[1]+dy))]);
       syncRoomBox(obj);
-      renderEditCanvas();
+      const c=$('editCanvas');
+      const svg=c.querySelector('svg.ec-rooms');
+      if(svg) svg.innerHTML=roomsSvgInner();
+      const nm=c.querySelector(`.ec-room-name[data-rid="${obj.id}"]`);
+      if(nm){ const cc=polyCenter(obj.pts); nm.style.left=cc.x+'px'; nm.style.top=cc.y+'px'; }
+      if(!cvVtxEls) cvVtxEls=[...c.querySelectorAll('.ec-vtx')].filter(v=>v.dataset.room===obj.id);
+      cvVtxEls.forEach(v=>{ const p=obj.pts[+v.dataset.vi]; if(p){ v.style.left=p[0]+'px'; v.style.top=p[1]+'px'; } });
     }else{ // 设备/徽章
       obj.x=Math.round(Math.max(0,Math.min(1000,obj.x0!==undefined?obj.x0+dx:obj.x+dx)));
       obj.y=Math.round(Math.max(0,Math.min(880,obj.y0!==undefined?obj.y0+dy:obj.y+dy)));
-      const el=$('editCanvas').querySelector(`[data-id="${selEdit.id}"]`);
-      if(el){ el.style.left=obj.x+'px'; el.style.top=obj.y+'px'; }
+      if(!cvFurnEl) cvFurnEl=$('editCanvas').querySelector(`[data-id="${selEdit.id}"]`);
+      if(cvFurnEl){ cvFurnEl.style.left=obj.x+'px'; cvFurnEl.style.top=obj.y+'px'; }
       syncPropPos(obj);
     }
   }
-});
+}
 function endCanvasDrag(){
   canvasPid=null;
+  if(cvRaf){ cancelAnimationFrame(cvRaf); cvRaf=0; }
   if(dragMode){
     // 设备/徽章清理临时起点
     if(selEdit&&selEdit.type!=='room'&&selEdit.type!=='wall'){ const o=getObj(selEdit.type,selEdit.id); if(o){delete o.x0;delete o.y0;} }
     if(dragOldWallStyles){ migrateWallStyles(dragOldWallStyles); dragOldWallStyles=null; }
     dragMode=null; dragEl=null; saveConfig(true);
   }
+  cvRect=null; cvVtxEls=null; cvFurnEl=null;
 }
 window.addEventListener('pointerup',endCanvasDrag);
 window.addEventListener('pointercancel',endCanvasDrag);

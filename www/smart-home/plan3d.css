@@ -1,4 +1,10 @@
 /* ============ 3D 样板间（深蓝沉浸 + CSS 3D 玻璃墙 + 家具） ============ */
+/* 反向补偿角度（图钉、设备、房间标签要正对屏幕，得把房子的旋转抵消掉）。
+   单独拆一份变量、只在手势结束时更新：拖动中如果连它们一起改，
+   几十个元素每帧都要重算 transform，主线程直接被压满。
+   注册成 <angle> 后可以加 transition，松手时平滑摆正，不会突然跳一下。 */
+@property --irx{syntax:"<angle>";inherits:true;initial-value:62deg}
+@property --irz{syntax:"<angle>";inherits:true;initial-value:-42deg}
 :root{
   --rx:62deg; --rz:-42deg; --zoom:1;
   --glass: rgba(214,230,252,.13);
@@ -54,8 +60,22 @@ body{
   position:absolute;left:-500px;top:-440px;width:1000px;height:880px;
   transform-style:preserve-3d;
   transform:rotateX(var(--rx)) rotateZ(var(--rz)) scale(var(--zoom));
-  transition:transform .55s cubic-bezier(.2,.8,.2,1);
+  /* transform 的 0.55s 过渡只服务于「重置视角」「切平面/立体」这类一次性切换。
+     拖动时会给 .plan 挂 .no-anim 关掉——否则每帧都朝一个 0.55s 的缓动目标走，
+     手指已经移开、视角还在半路上，手感就是发飘、黏滞。 */
+  transition:transform .55s cubic-bezier(.2,.8,.2,1),--irx .26s ease-out,--irz .26s ease-out;
 }
+/* 拖动视角期间，把覆盖在 3D 场景上的毛玻璃换成实色。
+   backdrop-filter 每次都要把下层画面采样再模糊一遍；拖动时下层每帧都在变，
+   等于每帧对底部导航（330×60，blur 16px）做一次全区域模糊，非常贵。
+   换成不透明底色后肉眼看不出差别，拖动结束立刻恢复毛玻璃。 */
+body.orbiting .dock{backdrop-filter:none;background:rgba(18,40,78,.94)}
+body.orbiting .corner{backdrop-filter:none;background:rgba(255,255,255,.15)}
+body.orbiting .hint{backdrop-filter:none;background:rgba(18,40,78,.62)}
+body.orbiting .tool,body.orbiting .conn{backdrop-filter:none;background:rgba(255,255,255,.15)}
+body.orbiting .detail{backdrop-filter:none;background:rgba(18,40,78,.96)}
+
+.plan.no-anim{transition:none}
 .scene.dragging .plan{transition:none}
 .plan.nofx{transition:none!important}
 
@@ -65,7 +85,7 @@ body{
 .base-slab.s2{left:30px;top:495px;width:255px;height:285px}         /* 左下书房凸出 */
 .base-slab.s3{left:400px;top:780px;width:235px;height:100px}        /* 下方阳台凸出 */
 .room-zone{position:absolute;transform-style:preserve-3d}
-.floor-label{position:absolute;left:14px;top:10px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:#f2f8ff;text-shadow:0 2px 6px rgba(0,20,50,.4);white-space:nowrap;transform:translateZ(6px) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx)))}
+.floor-label{position:absolute;left:14px;top:10px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:#f2f8ff;text-shadow:0 2px 6px rgba(0,20,50,.4);white-space:nowrap;transform:translateZ(6px) rotateZ(calc(-1 * var(--irz, var(--rz)))) rotateX(calc(-1 * var(--irx, var(--rx))))}
 .floor-label .rm-dot{width:7px;height:7px;border-radius:50%;background:var(--on);box-shadow:0 0 7px var(--on)}
 .floor-label .rm-dot.idle{background:rgba(220,235,255,.55);box-shadow:none}
 .floor-label small{font-size:10px;font-weight:500;color:rgba(230,242,255,.75)}
@@ -160,7 +180,7 @@ body{
   position:absolute;left:-20px;top:-20px;width:40px;height:40px;border-radius:13px;
   background:#ffffff;border:1px solid rgba(15,23,42,.07);
   color:var(--dc,#ff6900);display:flex;align-items:center;justify-content:center;
-  transform:translateZ(var(--mz,150px)) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx)));
+  transform:translateZ(var(--mz,150px)) rotateZ(calc(-1 * var(--irz, var(--rz)))) rotateX(calc(-1 * var(--irx, var(--rx))));
   box-shadow:0 6px 16px rgba(6,20,44,.26),0 1px 0 rgba(255,255,255,.9) inset;transition:.22s;
 }
 .marker .pin::after{content:"";position:absolute;right:-3px;bottom:-3px;width:10px;height:10px;border-radius:50%;
@@ -170,7 +190,7 @@ body{
 .marker .pin.has-img{left:-22px;top:-22px;width:44px;height:44px;border-radius:14px;padding:4px;
   background:#fff;border:1px solid rgba(15,23,42,.09)}
 .marker .pin .pim{width:100%;height:100%;object-fit:cover;border-radius:10px;display:block;background:#fff}
-.marker:hover .pin,.marker.hot .pin{transform:translateZ(calc(var(--mz,150px) + 16px)) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx))) scale(1.1)}
+.marker:hover .pin,.marker.hot .pin{transform:translateZ(calc(var(--mz,150px) + 16px)) rotateZ(calc(-1 * var(--irz, var(--rz)))) rotateX(calc(-1 * var(--irx, var(--rx)))) scale(1.1)}
 .marker.on .pin{background:var(--dc,#ff6900);border-color:transparent;color:#fff;
   box-shadow:0 6px 18px rgba(6,20,44,.3),0 0 0 4px rgba(255,255,255,.10)}
 .marker.on .pin.has-img{background:#fff;border-color:transparent;
@@ -178,7 +198,7 @@ body{
 .marker.on .pin::after{background:#22c55e}
 .marker.sel .pin{outline:2px solid #ffd166;outline-offset:3px}
 .marker.hidden{visibility:hidden;pointer-events:none}
-.marker .tip{position:absolute;left:50%;top:-34px;pointer-events:none;white-space:nowrap;font-size:11px;color:#fff;background:rgba(18,38,72,.88);border:1px solid rgba(255,255,255,.16);padding:4px 8px;border-radius:7px;opacity:0;transition:.18s;transform:translateX(-50%) translateZ(calc(var(--mz,150px) + 12px)) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx)))}
+.marker .tip{position:absolute;left:50%;top:-34px;pointer-events:none;white-space:nowrap;font-size:11px;color:#fff;background:rgba(18,38,72,.88);border:1px solid rgba(255,255,255,.16);padding:4px 8px;border-radius:7px;opacity:0;transition:.18s;transform:translateX(-50%) translateZ(calc(var(--mz,150px) + 12px)) rotateZ(calc(-1 * var(--irz, var(--rz)))) rotateX(calc(-1 * var(--irx, var(--rx))))}
 .marker:hover .tip,.marker.hot .tip{opacity:1}
 .marker .stem{position:absolute;left:-1px;top:-1px;width:2px;height:var(--mz,150px);transform-origin:top center;transform:rotateX(90deg);background:linear-gradient(to bottom,rgba(140,220,255,.5),rgba(140,220,255,0));pointer-events:none}
 
@@ -432,7 +452,7 @@ body.add-vtx .edit-canvas,body.add-vtx .ec-rooms polygon{cursor:crosshair}
    被灯板/地板压住，等于看不见——这就是「开了吹风没效果」的真正原因。 */
 .hv-air{position:absolute;left:calc(var(--hw,60px) * -.43);top:calc(var(--hd,30px) * -.45);
   width:calc(var(--hw,60px) * .86);height:calc(var(--hd,30px) + 92px);transform-origin:50% 0;
-  transform:translateZ(calc(var(--hz,191px) - 6px)) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx)));
+  transform:translateZ(calc(var(--hz,191px) - 6px)) rotateZ(calc(-1 * var(--irz, var(--rz)))) rotateX(calc(-1 * var(--irx, var(--rx))));
   pointer-events:none;opacity:0;transition:opacity .3s}
 .heater3d.blow .hv-air{opacity:1}
 /* 半透明风道：上窄下宽的梯形，越往下越淡 */
@@ -654,7 +674,7 @@ body.flat .heater3d .hv-air{display:none}
 /* 送风：一个半透明风道 + 六缕风流（.blow 才亮），billboard 保证在任意角度都看得见 */
 .ac-air{position:absolute;left:calc(var(--acw,90px) / -2);top:calc(var(--acd,21px) / 2 - 3px);
   width:var(--acw,90px);height:132px;
-  transform:translateZ(calc(var(--acz,167px) - 4px)) rotateZ(calc(-1 * var(--rz))) rotateX(calc(-1 * var(--rx)));
+  transform:translateZ(calc(var(--acz,167px) - 4px)) rotateZ(calc(-1 * var(--irz, var(--rz)))) rotateX(calc(-1 * var(--irx, var(--rx))));
   pointer-events:none;opacity:0;transition:opacity .35s}
 .ac3d.blow .ac-air{opacity:1}
 .ac-air::before{content:"";position:absolute;inset:0;
