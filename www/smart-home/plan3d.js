@@ -25,10 +25,17 @@ function tempToColor(k){
 function lampPreset(k){ return LAMP_PRESETS.find(x=>x.key===k)||LAMP_PRESETS[0]; }
 function lampOpt(sel){ return LAMP_PRESETS.map(x=>`<option value="${x.key}" ${x.key===sel?'selected':''}>${x.name}</option>`).join(''); }
 const FALLBACK_TOKEN = "";   // 安装包版：不内置令牌，用 HA 登录态或 URL 的 ?token=
-/* 取访问令牌，优先级：HA 登录态 → URL ?token= → 兜底常量。
-   ?token= 是为了“不通过 HA 侧边栏、直接用浏览器打开 /local/... 也能用”的情况，
-   换一台 HA 部署时把兜底常量留空即可，不会串到别的实例。 */
+/* 取访问令牌，优先级：HA 登录态 → 面板自存 → URL ?token= → 兜底常量。
+   ① hassTokens 是 HA 前端自己存的登录态（同源 iframe 可读），登录 HA 后自动可用，
+      不需要手填任何令牌；
+   ② auth 是早期版本写在面板里的副本；
+   ③ ?token= 用于“不通过 HA 侧边栏、直接打开 /local/... 也能用”的调试场景；
+   ④ 兜底常量只在本人实例上保留，对外发布时留空。 */
 function getToken(){
+  try{
+    const t=JSON.parse(localStorage.getItem('hassTokens')||'{}');
+    if(t.access_token && (!t.expires || Date.now() < t.expires)) return t.access_token;
+  }catch(e){}
   try{ const a=JSON.parse(localStorage.getItem('auth')||'{}'); if(a.access_token) return a.access_token; }catch(e){}
   try{ const q=new URLSearchParams(location.search).get('token'); if(q) return q; }catch(e){}
   return FALLBACK_TOKEN;
