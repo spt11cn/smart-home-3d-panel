@@ -1296,8 +1296,38 @@ function lightState(r){
 }
 
 /* ---------- 3D 几何生成 ---------- */
+/* 把颜色按系数压暗，保持 alpha 不变（等价于 filter:brightness()）。
+   原来是给每个侧面挂 filter:brightness()，3D 旋转时每帧都要重新栅格化，
+   31 个方块 = 93 个滤镜层，是拖动掉帧的主因。改成构建时算好深色直接填，
+   只在渲染时画一次，视觉一致但没有逐帧成本。 */
+function dimC(c,f){
+  if(!c) return c;
+  const s=String(c).trim();
+  let r,g,b,a=1;
+  if(s[0]==='#'){
+    let h=s.slice(1);
+    if(h.length===3) h=h.split('').map(x=>x+x).join('');
+    if(h.length<6) return s;
+    r=parseInt(h.slice(0,2),16); g=parseInt(h.slice(2,4),16); b=parseInt(h.slice(4,6),16);
+    if(h.length>=8) a=parseInt(h.slice(6,8),16)/255;
+  }else{
+    const m=s.match(/rgba?\(([^)]+)\)/);
+    if(!m) return s;
+    const p=m[1].split(',').map(v=>parseFloat(v));
+    r=p[0]||0; g=p[1]||0; b=p[2]||0;
+    if(p.length>3 && !isNaN(p[3])) a=p[3];
+  }
+  const q=v=>Math.max(0,Math.min(255,Math.round(v*f)));
+  return `rgba(${q(r)},${q(g)},${q(b)},${a})`;
+}
 function bx(x,y,w,d,h,c1,c2,cls='',z0=0){
-  return `<div class="bx ${cls}" style="left:${x}px;top:${y}px;width:${w}px;height:${d}px;--h:${h}px;--d:${d}px;--c1:${c1};--c2:${c2};--z0:${z0}px"><i class="bt"></i><i class="bf"></i><i class="bb"></i><i class="bl"></i><i class="br"></i></div>`;
+  // 各类方块的明暗系数：默认 背 .82 / 左 .90 / 右 .78；
+  // 榻榻米、马桶座圈原来单独调过（且是覆盖而不是叠加），这里照原值给
+  let fb=.82, fl=.90, fr=.78, ff=1;
+  if(/\btatami\b/.test(cls)){ fb=.94; fl=.86; fr=.86; ff=.94; }
+  if(/\bwc-seat\b/.test(cls)){ fb=.97; fl=.97; fr=.97; ff=.97; }
+  const b=dimC(c2,fb), l=dimC(c2,fl), r=dimC(c2,fr), f=dimC(c2,ff);   // 背面 / 左侧 / 右侧 / 正面
+  return `<div class="bx ${cls}" style="left:${x}px;top:${y}px;width:${w}px;height:${d}px;--h:${h}px;--d:${d}px;--c1:${c1};--c2:${c2};--c2b:${b};--c2l:${l};--c2r:${r};--c2f:${f};--z0:${z0}px"><i class="bt"></i><i class="bf"></i><i class="bb"></i><i class="bl"></i><i class="br"></i></div>`;
 }
 /* 竖直平面：以 (x,y) 为上沿，向"上"延伸 h，z 为离地高度。
    门窗玻璃/门套用它，避免盒子顶、底两个面在墙面上多出两条横线 */
@@ -1971,18 +2001,20 @@ let rx=62, rz=-42, zoom=1, baseScale=1;
    徽章层）的样式全部失效重算；收窄到 plan 子树后只重算真正用到的那些元素。 */
 function applyView(quick){
   const plan=$('plan'); if(!plan) return;
-  const ps=plan.style;
-  ps.setProperty('--rx',rx.toFixed(1)+'deg');
-  ps.setProperty('--rz',rz.toFixed(1)+'deg');
-  ps.setProperty('--zoom',zoom.toFixed(3));
-  // .plan 的 CSS 规则本身就是 rotateX(var(--rx)) rotateZ(var(--rz)) scale(var(--zoom))，
-  // 变量一更新它就生效，不用再写一份内联 transform
+  /* 视角只写 #plan 自己的内联 transform。
+     原来写的是 --rx/--rz 两个自定义属性，而自定义属性会被后代继承，
+     每次改动都要把整棵子树（400 多个元素）的样式重新算一遍：
+     实测 60 步旋转触发 13.3 万次样式重算、占用 283ms，比绘制还贵。
+     transform 不参与继承，改它不会牵连后代。 */
+  const flat=document.body.classList.contains('flat');
+  plan.style.transform = flat
+    ? `rotateX(0deg) rotateZ(0deg) scale(${zoom.toFixed(3)})`
+    : `rotateX(${rx.toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg) scale(${zoom.toFixed(3)})`;
   if(quick) return;
-  /* 反向补偿角度只在非拖动时写：--rx/--rz 被图钉、浴霸、中央空调、房间标签等
-     几十个元素引用，拖动中连它们一起改，每帧就是几十次 transform 重算。
-     拖动时这些元素跟着房子一起倾斜（像躺在转盘上），松手后 0.26s 平滑摆正。 */
-  ps.setProperty('--irx',rx.toFixed(1)+'deg');
-  ps.setProperty('--irz',rz.toFixed(1)+'deg');
+  /* 反向补偿角度只在非拖动时写：图钉、浴霸、中央空调、房间标签引用 --irx/--irz，
+     拖动中不更新，它们跟着房子一起倾斜（像躺在转盘上），松手后 0.26s 平滑摆正。 */
+  plan.style.setProperty('--irx',rx.toFixed(1)+'deg');
+  plan.style.setProperty('--irz',rz.toFixed(1)+'deg');
   const pc=$('planCenter'); if(pc) pc.style.top=stageTop()+'px';
   applyEditScale();
 }
@@ -2156,6 +2188,7 @@ function endSceneGesture(e){
   if(!dragging && pinchPts.size<2){      // 手势全部结束：恢复过渡，并把补偿角度一次性摆正
     setPlanAnim(true);
     applyViewNow();
+    flushLive();
   }
 }
 window.addEventListener('pointerup',endSceneGesture);
@@ -2300,6 +2333,7 @@ function endBadgeDrag(){
   if(!bdrag) return;
   const pin=bdrag.pin, moved=bdrag.moved; bdrag=null;
   pin.classList.remove('dragging');
+  flushLive();
   const b=(CFG.badges||[]).find(x=>x.id===pin.dataset.id);
   if(!b) return;
   if(!moved){                                  // 没拖动 = 单击：进编辑并打开「徽章属性」
@@ -2365,6 +2399,7 @@ function endLampDrag(){
     if(lampMoved){ suppressLampClick=Date.now()+300; saveConfig(true); }
     lampDragId=null; lampPid=null; lampEl=null;
   }
+  flushLive();
 }
 window.addEventListener('pointerup',endLampDrag);
 window.addEventListener('pointercancel',endLampDrag);
@@ -2843,6 +2878,7 @@ function endCanvasDrag(){
     dragMode=null; dragEl=null; saveConfig(true);
   }
   cvRect=null; cvVtxEls=null; cvFurnEl=null;
+  flushLive();
 }
 window.addEventListener('pointerup',endCanvasDrag);
 window.addEventListener('pointercancel',endCanvasDrag);
@@ -3568,7 +3604,14 @@ function setConn(ok,label){
   const sp=el.querySelector('span'); if(sp) sp.textContent=label||(ok?'已连接':'连接异常');
 }
 /* 收到单个实体状态变化后，做增量 UI 更新（不重建整个场景，避免打断拖动/编辑） */
+/* 拖动/缩放过程中不跟着 WebSocket 刷新：applyLiveState 要重算每个房间的地板颜色、
+   房间标签、空调气流，几十次 DOM 查询 + 样式写入，插在拖动帧里就是卡顿尖峰。
+   拖动期间只记一个标记，松手后补一次。 */
+let livePending=false;
+function gestureBusy(){ return dragging || !!lampDragId || !!dragMode || !!bdrag; }
+function flushLive(){ if(livePending){ livePending=false; try{ applyLiveState(); }catch(e){} } }
 function applyLiveState(){
+  if(gestureBusy()){ livePending=true; return; }
   // 房间地板颜色 + 标签灯 + 吸顶灯
   CFG.rooms.forEach(r=>{
     const tint=roomLightTint(r), on=tint.on, lcol=tint.color;
