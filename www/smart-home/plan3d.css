@@ -65,9 +65,13 @@ body{
   transform:rotateX(var(--rx)) rotateZ(var(--rz)) scale(var(--zoom));
   /* transform 的 0.55s 过渡只服务于「重置视角」「切平面/立体」这类一次性切换。
      拖动时会给 .plan 挂 .no-anim 关掉——否则每帧都朝一个 0.55s 的缓动目标走，
-     手指已经移开、视角还在半路上，手感就是发飘、黏滞。 */
-  transition:transform .55s cubic-bezier(.2,.8,.2,1),--irx .26s ease-out,--irz .26s ease-out;
+     手指已经移开、视角还在半路上，手感就是发飘、黏滞。
+     --irx/--irz 用同一组参数：重置视角时图钉的摆正和房子一起走完，不会各转各的。 */
+  transition:transform .55s cubic-bezier(.2,.8,.2,1),--irx .55s cubic-bezier(.2,.8,.2,1),--irz .55s cubic-bezier(.2,.8,.2,1);
 }
+/* 拖动视角期间：反向补偿角度每帧都在变，这些元素一旦有过渡就会慢半拍
+   （手指转过去了，图钉还停在上一帧的角度上） */
+body.orbiting .pin,body.orbiting .tip,body.orbiting .floor-label,body.orbiting .hv-air,body.orbiting .ac-air{transition:none}
 /* 拖动视角期间，把覆盖在 3D 场景上的毛玻璃换成实色。
    backdrop-filter 每次都要把下层画面采样再模糊一遍；拖动时下层每帧都在变，
    等于每帧对底部导航（330×60，blur 16px）做一次全区域模糊，非常贵。
@@ -192,7 +196,7 @@ body.orbiting .detail{backdrop-filter:none;background:rgba(18,40,78,.96)}
 .marker .pin.has-img{left:-22px;top:-22px;width:44px;height:44px;border-radius:14px;padding:4px;
   background:#fff;border:1px solid rgba(15,23,42,.09)}
 .marker .pin .pim{width:100%;height:100%;object-fit:cover;border-radius:10px;display:block;background:#fff}
-.marker:hover .pin,.marker.hot .pin{transform:translateZ(calc(var(--mz,150px) + 16px)) rotateZ(calc(-1 * var(--irz, var(--rz)))) rotateX(calc(-1 * var(--irx, var(--rx)))) scale(1.1)}
+.marker:hover .pin,.marker.hot .pin{translate:0 0 16px;scale:1.1}
 .marker.on .pin{background:var(--dc,#ff6900);border-color:transparent;color:#fff;
   box-shadow:0 6px 18px rgba(6,20,44,.3),0 0 0 4px rgba(255,255,255,.10)}
 .marker.on .pin.has-img{background:#fff;border-color:transparent;
@@ -200,7 +204,8 @@ body.orbiting .detail{backdrop-filter:none;background:rgba(18,40,78,.96)}
 .marker.on .pin::after{background:#22c55e}
 .marker.sel .pin{outline:2px solid #ffd166;outline-offset:3px}
 .marker.hidden{visibility:hidden;pointer-events:none}
-.marker .tip{position:absolute;left:50%;top:-34px;pointer-events:none;white-space:nowrap;font-size:11px;color:#fff;background:rgba(18,38,72,.88);border:1px solid rgba(255,255,255,.16);padding:4px 8px;border-radius:7px;opacity:0;transition:.18s;transform:translateX(-50%) translateZ(calc(var(--mz,150px) + 12px)) rotateZ(calc(-1 * var(--irz, var(--rz)))) rotateX(calc(-1 * var(--irx, var(--rx))))}
+/* 悬停气泡：挂在图钉卡片内部，跟着卡片一起正对镜头（不再自己算一次反向旋转） */
+.marker .tip{position:absolute;left:50%;top:-34px;pointer-events:none;white-space:nowrap;font-size:11px;color:#fff;background:rgba(18,38,72,.88);border:1px solid rgba(255,255,255,.16);padding:4px 8px;border-radius:7px;opacity:0;transition:opacity .18s;transform:translateX(-50%)}
 .marker:hover .tip,.marker.hot .tip{opacity:1}
 .marker .stem{position:absolute;left:-1px;top:-1px;width:2px;height:var(--mz,150px);transform-origin:top center;transform:rotateX(90deg);background:linear-gradient(to bottom,rgba(140,220,255,.5),rgba(140,220,255,0));pointer-events:none}
 
@@ -277,7 +282,8 @@ body.orbiting .detail{backdrop-filter:none;background:rgba(18,40,78,.96)}
 
 /* 平面模式 */
 body.flat .plan{transform:rotateX(0deg) rotateZ(0deg) scale(var(--zoom))}
-body.flat .marker .pin,body.flat .marker .tip,body.flat .floor-label{transform:none}
+body.flat .marker .pin,body.flat .floor-label{transform:none}
+body.flat .marker .tip{transform:translateX(-50%)}
 body.flat .marker .pin{left:-18px;top:-18px;width:36px;height:36px;border-radius:11px}
 body.flat .marker .pin.has-img{left:-20px;top:-20px;width:40px;height:40px;border-radius:12px;padding:3px}
 body.flat .marker .pin .pim{border-radius:9px}

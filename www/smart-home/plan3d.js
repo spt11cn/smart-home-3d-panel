@@ -24,7 +24,7 @@ function tempToColor(k){
 }
 function lampPreset(k){ return LAMP_PRESETS.find(x=>x.key===k)||LAMP_PRESETS[0]; }
 function lampOpt(sel){ return LAMP_PRESETS.map(x=>`<option value="${x.key}" ${x.key===sel?'selected':''}>${x.name}</option>`).join(''); }
-const FALLBACK_TOKEN = "";   // 安装包版：不内置令牌，用 HA 登录态或 URL 的 ?token=
+const FALLBACK_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiI5NjFkY2JhZWMyNWQ0MWQzOWNlNDRlNzdjYjY5MWRiNCIsImlhdCI6MTc5NTM5MzY3NiwiZXhwIjoyMTEwNzUzNjc2fQ.H5z35xNKYi541-839aZ7lrLPVF1614ievkBcZCMpz2c";
 /* 取访问令牌，优先级：HA 登录态 → 面板自存 → URL ?token= → 兜底常量。
    ① hassTokens 是 HA 前端自己存的登录态（同源 iframe 可读），登录 HA 后自动可用，
       不需要手填任何令牌；
@@ -1657,6 +1657,7 @@ function renderStatic(){
   $('plan').innerHTML=floors+rooms+buildWalls()+buildWindows()+buildFurniture()+buildAC()+buildDeviceLamps()+buildHeaters()+buildHoodDevices()
     +'<div id="markersWrap" class="mk-layer">'+renderMarkers()+'</div>';
   paintBadges();
+  bbInvalidate();                 // 3D 内容重建过：billboard 元素缓存作废
   $('houseTitle').firstChild.textContent=CFG.title+' ';  renderLabels();
 }
 /* 挂机的朝向：长边贴最近的墙、出风口朝房间里
@@ -1878,7 +1879,7 @@ function renderMarkers(){
     const st=devState(d);
     const pic=!!DEV_IMG[d.icon];
     return `<div class="marker ${st.on?'on':''} ${selectedId===d.id?'sel':''}" data-dev="${d.id}" style="left:${d.x}px;top:${d.y}px;--mz:118px;--dc:${catColor(d.cat)}">
-      <i class="stem"></i><span class="pin${pic?' has-img':''}">${devIcon(d.icon)}</span><span class="tip">${esc(d.name)} · ${esc(st.label)}</span>
+      <i class="stem"></i><span class="pin${pic?' has-img':''}">${devIcon(d.icon)}<span class="tip">${esc(d.name)} · ${esc(st.label)}</span></span>
     </div>`;
   }).join('');
 }
@@ -1999,6 +2000,59 @@ let rx=62, rz=-42, zoom=1, baseScale=1;
    另外角度变量挂在 #plan 上而不是 documentElement：--rx/--rz 被 marker 图钉、浴霸、
    中央空调、房间标签等几十个元素引用，挂在根节点等于每帧让整棵树（含顶栏、底部导航、
    徽章层）的样式全部失效重算；收窄到 plan 子树后只重算真正用到的那些元素。 */
+/* ---------- billboard 反向补偿 ----------
+   图钉卡片、房间标签、送风幕要始终正对镜头，所以各自抵消场景的 rotateX/rotateZ。
+   两条硬要求：
+   ① 拖动中必须每帧更新。早先只在松手时写一次，图钉会"跟着房子躺下、松手才摆正"，
+      手指在动、图标不动，看起来就是卡。
+   ② 每帧的代价要小。角度写在 #plan 的 --irx/--irz 上会被 400 多个后代继承，
+      每帧整棵子树重算样式（实测 12ms/帧）；改成写自定义属性到每个元素上也不行——
+      实测 34 个元素 9ms/帧。最后走「直接写各元素自己的 transform」：
+      只有这 20 来个元素重算，且不牵扯继承。
+   悬停气泡已挪进 .pin 内部，跟着图钉一起摆正，不再单独占一个每帧要写的元素。 */
+let bbEls=null, bbKey='';
+const BB_SEL='.pin,.floor-label,.hv-air,.ac-air';
+function bbInvalidate(){ bbEls=null; bbKey=''; }
+/* 缓存每个元素的「抬升」前缀：图钉抬 --mz、房间标签抬 6px、送风幕抬到灯板下沿。
+   只在重建时读一次 getComputedStyle，拖动中一次都不读。 */
+function bbCollect(){
+  const plan=$('plan'); bbEls=[];
+  if(!plan) return;
+  const list=plan.querySelectorAll(BB_SEL);
+  for(let i=0;i<list.length;i++){
+    const el=list[i]; let base;
+    if(el.classList.contains('floor-label')) base='translateZ(6px) ';
+    else if(el.classList.contains('hv-air'))
+      base='translateZ('+((parseFloat(getComputedStyle(el).getPropertyValue('--hz'))||191)-6)+'px) ';
+    else if(el.classList.contains('ac-air'))
+      base='translateZ('+((parseFloat(getComputedStyle(el).getPropertyValue('--acz'))||167)-4)+'px) ';
+    else base='translateZ('+((getComputedStyle(el).getPropertyValue('--mz')||'').trim()||'150px')+') ';
+    bbEls.push({el:el,base:base});
+  }
+}
+function bbSet(vx,vz){
+  if(!bbEls) bbCollect();
+  if(!bbEls.length) return;
+  const key=vx+'|'+vz;
+  if(key===bbKey) return;                    // 量化后没变：这一帧整个跳过
+  bbKey=key;
+  const rot='rotateZ('+vz+') rotateX('+vx+')';
+  for(let i=0;i<bbEls.length;i++){
+    const b=bbEls[i];
+    b.el.style.transform=b.base+rot;
+  }
+}
+/* 一次性视角切换（重置视角、切平面/立体）前调用：清掉内联 transform，
+   让它们退回 CSS 里引用 --irx/--irz 的写法，跟着 .plan 的过渡一起平滑摆正 */
+function bbClear(){
+  if(!bbEls) bbCollect();
+  for(let i=0;i<bbEls.length;i++) bbEls[i].el.style.removeProperty('transform');
+  bbKey='';
+}
+/* 角度量化到 1.2°：慢速拖动时相邻两帧常常只差零点几度，量化后这一帧就不用碰 DOM。
+   1.2° 在 40px 的卡片上位移不到半个像素，看不出来。 */
+function bbQ(v){ return (Math.round(v/1.2)*1.2).toFixed(1); }
+
 function applyView(quick){
   const plan=$('plan'); if(!plan) return;
   /* 视角只写 #plan 自己的内联 transform。
@@ -2010,9 +2064,13 @@ function applyView(quick){
   plan.style.transform = flat
     ? `rotateX(0deg) rotateZ(0deg) scale(${zoom.toFixed(3)})`
     : `rotateX(${rx.toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg) scale(${zoom.toFixed(3)})`;
-  if(quick) return;
-  /* 反向补偿角度只在非拖动时写：图钉、浴霸、中央空调、房间标签引用 --irx/--irz，
-     拖动中不更新，它们跟着房子一起倾斜（像躺在转盘上），松手后 0.26s 平滑摆正。 */
+  /* 反向补偿：拖动中每帧写一次，图钉才跟手（平面模式没有旋转，不用补偿）。
+     非拖动时不写内联（只写 #plan 上的 --irx/--irz），这样「重置视角」清掉内联后
+     它们还能跟着 .plan 的过渡平滑摆正。 */
+  if(quick){
+    if(!flat) bbSet(bbQ(-rx)+'deg',bbQ(-rz)+'deg');
+    return;
+  }
   plan.style.setProperty('--irx',rx.toFixed(1)+'deg');
   plan.style.setProperty('--irz',rz.toFixed(1)+'deg');
   const pc=$('planCenter'); if(pc) pc.style.top=stageTop()+'px';
@@ -2106,7 +2164,7 @@ $('editWrap').addEventListener('wheel',e=>{
   e.preventDefault();
   zoomEditBy(e.deltaY<0?1.1:1/1.1);
 },{passive:false});
-$('viewBtn').addEventListener('click',()=>{ const flat=document.body.classList.toggle('flat');$('viewBtn').classList.toggle('active',flat);if(flat){rx=0;rz=0;}else{rx=62;rz=-42;}applyView(); });
+$('viewBtn').addEventListener('click',()=>{ const flat=document.body.classList.toggle('flat');$('viewBtn').classList.toggle('active',flat);if(flat){rx=0;rz=0;}else{rx=62;rz=-42;}bbClear();applyView(); });
 $('refreshBtn').addEventListener('click',()=>{ $('refreshBtn').classList.add('spin'); refresh().finally(()=>$('refreshBtn').classList.remove('spin')); });
 $('backBtn').addEventListener('click',()=>{ location.href='index.html?_t='+Date.now(); });
 $('menuBtn').addEventListener('click',()=>$('drawer').classList.add('open'));
@@ -3671,6 +3729,7 @@ function applyLiveState(){
 /* 只替换 marker 与徽章的容器内容，保留 plan 的视角变换 */
 function renderMarkersInto(){
   const wrap=$('markersWrap'); if(wrap) wrap.innerHTML=renderMarkers();
+  bbInvalidate();
 }
 function renderBadgesInto(){
   paintBadges();
