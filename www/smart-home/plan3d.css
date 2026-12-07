@@ -80,6 +80,12 @@ body.orbiting .dock{backdrop-filter:none;background:rgba(18,40,78,.94)}
 body.orbiting .corner{backdrop-filter:none;background:rgba(255,255,255,.15)}
 body.orbiting .hint{backdrop-filter:none;background:rgba(18,40,78,.62)}
 body.orbiting .tool,body.orbiting .conn{backdrop-filter:none;background:rgba(255,255,255,.15)}
+/* 上面这几条会切掉 backdrop-filter，而这些元素本身带 .18~.4s 的 transition（含 all）。
+   不关掉的话，切换 orbiting 的瞬间会把 backdrop-filter 也做成过渡动画——
+   等于接下来 400ms 每帧都对整块场景重新做一次高斯模糊，手感就是「一按下去先卡一下」。
+   实测（4x 降频）：不关时手势头 20 帧里有 10 帧 33~100ms；关掉后全程 ≤25ms。
+   拖动期间这些元素的悬停/淡入动画都用不上，直接关掉最省。 */
+body.orbiting .hint,body.orbiting .dock,body.orbiting .corner,body.orbiting .tool,body.orbiting .conn,body.orbiting .detail{transition:none}
 body.orbiting .detail{backdrop-filter:none;background:rgba(18,40,78,.96)}
 
 .plan.no-anim{transition:none}
